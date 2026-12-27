@@ -1,0 +1,20 @@
+# StormCore configuration. Apply changes with /storm reload (or /storm › Settings › Reload).
+settings:
+  debug: false
+
+# Menu / chat language: en or ru (also switchable in /storm › Settings).
+language: en
+
+conversation:
+  typing:
+    # Clicks during typing that come sooner than this (ms) after the line started are ignored.
+    skip-delay: 500
+  # Minimum time (ms) between two processed right-clicks on an NPC by the same player.
+  click-cooldown: 250
+  # NPCs turn to face the player while talking (can be overridden per NPC in /storm › NPCs › <npc> › Conversation).
+  look-at-player: true
+
+skins:
+  # Custom skins (url / file) are signed through https://mineskin.org so players can see them.
+  # Works without a key (low rate limit); a free key from https://account.mineskin.org/keys raises it.
+  mineskin-api-key: ""

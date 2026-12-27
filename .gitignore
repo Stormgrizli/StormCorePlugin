@@ -1,0 +1,29 @@
+# --- Gradle ---
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# --- Тестовый сервер (миры, логи, ядро, конфиги плагинов с ключами) ---
+run/
+
+# --- IntelliJ IDEA ---
+.idea/
+*.iml
+*.ipr
+*.iws
+out/
+
+# --- Java ---
+*.class
+*.log
+hs_err_pid*
+
+# --- Секреты ---
+.env
+*.env
+secrets.properties
+
+# --- ОС ---
+.DS_Store
+Thumbs.db
+*~

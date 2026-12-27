@@ -1,0 +1,29 @@
+name: StormCorePlugin
+version: '${version}'
+main: me.stormgrizli.stormcoreplugin.StormCorePlugin
+author: Stormgrizli
+description: Story NPCs with typewriter dialogs, branching choices and custom skins.
+api-version: '1.21'
+softdepend: [PlaceholderAPI]
+
+permissions:
+  stormcore.admin:
+    description: Players and Settings menus (progress, story flags, reload) and /storm reload|progress|flag
+    default: op
+  stormcore.dialog.test:
+    description: Dialog Test button in the Settings menu
+    default: op
+  stormcore.voice.admin:
+    description: Voices menu
+    default: op
+  stormcore.npc.admin:
+    description: NPCs menu (create, edit, skins, walking routes)
+    default: op
+  stormcore.dialog.library:
+    description: Dialogs menu (dialog library editor)
+    default: op
+  stormcore.dialog.console:
+    description: >-
+      Allows adding "Console Command" steps to dialogs. Those run with full console rights,
+      so only give this to people you would trust with the console itself.
+    default: op
