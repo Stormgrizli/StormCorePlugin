@@ -189,6 +189,8 @@ public final class SequenceEditorGuiListener implements Listener {
             case "Set Flag" -> steps().startFlag(player, holder.getSequenceId());
             case "Walk" -> me.stormgrizli.stormcoreplugin.menu.StormMenus.get().walkSteps().startNew(player, holder.getSequenceId());
             case "Lock" -> me.stormgrizli.stormcoreplugin.menu.StormMenus.get().lockSteps().startNew(player, holder.getSequenceId());
+            case "Oculus Line" -> me.stormgrizli.stormcoreplugin.menu.StormMenus.get().oculusSteps().startLine(player, holder.getSequenceId());
+            case "Oculus Action" -> me.stormgrizli.stormcoreplugin.menu.StormMenus.get().oculusSteps().startAction(player, holder.getSequenceId());
             case "Player Command" -> promptCommand(player, holder.getSequenceId(), false);
             case "Start Sequence" -> player.openInventory(SequenceEditorGuiService.buildSequencePicker(holder.getSequenceId(), null, 0, null, dialogLibrary));
             case "NPC Sequence" -> player.openInventory(SequenceEditorGuiService.buildNpcPicker(holder.getSequenceId(), 0, null, npcManager));

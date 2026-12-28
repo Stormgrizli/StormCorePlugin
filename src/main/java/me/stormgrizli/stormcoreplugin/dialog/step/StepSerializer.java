@@ -33,6 +33,9 @@ public final class StepSerializer {
                 string(m, "then"),
                 string(m, "else")));
         FACTORIES.put("walk", StepSerializer::readWalk);
+        FACTORIES.put("oculus_line", m -> new OculusLineStep(string(m, "text"), string(m, "shot"), string(m, "gesture")));
+        FACTORIES.put("oculus_action", m -> new OculusActionStep(string(m, "action"),
+                string(m, "success"), string(m, "failed"), string(m, "cancelled")));
         FACTORIES.put("lock", m -> new LockStep(String.valueOf(m.getOrDefault("key", "lock")),
                 "BLOCK".equalsIgnoreCase(String.valueOf(m.get("trigger"))) ? LockStep.Trigger.BLOCK : LockStep.Trigger.COMMAND,
                 string(m, "world"), number(m, "x", 0).intValue(), number(m, "y", 0).intValue(), number(m, "z", 0).intValue(),
@@ -103,7 +106,8 @@ public final class StepSerializer {
             for (final Object raw : rawOptions) {
                 if (raw instanceof Map<?, ?> option) {
                     options.add(new ChoiceStep.Option(String.valueOf(option.get("label")),
-                            option.get("sequenceId") == null ? "" : String.valueOf(option.get("sequenceId"))));
+                            text(option, "sequenceId"),
+                            text(option, "action"), text(option, "failed"), text(option, "cancelled")));
                 }
             }
         }
@@ -126,6 +130,10 @@ public final class StepSerializer {
     }
 
     private static String string(final Map<String, Object> m, final String key) {
+        return text(m, key);
+    }
+
+    private static String text(final Map<?, ?> m, final String key) {
         final Object raw = m.get(key);
         return raw == null ? "" : String.valueOf(raw);
     }

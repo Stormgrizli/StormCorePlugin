@@ -128,7 +128,7 @@ public final class StormCoreCommand {
             throws CommandSyntaxException {
         final Player target = player(ctx);
         final PlayerProgressStore store = plugin.getProgressStore();
-        plugin.getConversationManager().stopConversation(target);
+        plugin.stopTalks(target);
         if (npcId == null) {
             final int removed = store.resetAllProgress(target);
             ctx.getSource().getSender().sendMessage(Lang.text("Reset dialog progress of " + target.getName()

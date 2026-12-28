@@ -75,6 +75,10 @@ public final class SequenceEditorGuiService {
         inventory.setItem(23, item(Material.IRON_DOOR, "Lock", NamedTextColor.GOLD, "Wait for a block change or a command block"));
         inventory.setItem(21, item(Material.LEATHER_BOOTS, "Walk", NamedTextColor.YELLOW, "NPC walks a route, can talk on the way"));
         inventory.setItem(22, item(Material.OAK_DOOR, "\u2B05 Back", NamedTextColor.GRAY, null));
+        if (me.stormgrizli.stormcoreplugin.menu.StormMenus.get().oculus() != null) {
+            inventory.setItem(24, item(Material.ENDER_EYE, "Oculus Line", NamedTextColor.AQUA, "Text with a camera shot, gesture and tags"));
+            inventory.setItem(25, item(Material.SMITHING_TABLE, "Oculus Action", NamedTextColor.AQUA, "The Oculus NPC does something for the player"));
+        }
         return inventory;
     }
 
@@ -179,6 +183,8 @@ public final class SequenceEditorGuiService {
             case "set_flag" -> Material.RED_BANNER;
             case "walk" -> Material.LEATHER_BOOTS;
             case "lock" -> Material.IRON_DOOR;
+            case "oculus_line" -> Material.ENDER_EYE;
+            case "oculus_action" -> Material.SMITHING_TABLE;
             default -> Material.PAPER;
         };
         final NamedTextColor color = selected ? NamedTextColor.GOLD : NamedTextColor.WHITE;
@@ -191,6 +197,8 @@ public final class SequenceEditorGuiService {
                 || step instanceof me.stormgrizli.stormcoreplugin.dialog.step.ChoiceStep
                 || step instanceof me.stormgrizli.stormcoreplugin.dialog.step.ConditionStep
                 || step instanceof me.stormgrizli.stormcoreplugin.dialog.step.SetFlagStep
+                || step instanceof me.stormgrizli.stormcoreplugin.dialog.step.OculusLineStep
+                || step instanceof me.stormgrizli.stormcoreplugin.dialog.step.OculusActionStep
                 || step instanceof me.stormgrizli.stormcoreplugin.dialog.step.WaitStep;
         meta.lore(List.of(Lang.text(selected ? "SELECTED" : editable ? "Click to edit, Shift+Click to select" : "Click to select")
                 .color(selected ? NamedTextColor.GOLD : NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false)));

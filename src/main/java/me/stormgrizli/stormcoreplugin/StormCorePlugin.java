@@ -28,6 +28,9 @@ import me.stormgrizli.stormcoreplugin.menu.MenuListener;
 import me.stormgrizli.stormcoreplugin.menu.MenuMemoryListener;
 import me.stormgrizli.stormcoreplugin.menu.StormMenus;
 import net.kyori.adventure.text.Component;
+import me.stormgrizli.stormcoreplugin.oculus.OculusBridge;
+import me.stormgrizli.stormcoreplugin.oculus.OculusHook;
+import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.util.List;
@@ -48,6 +51,8 @@ public final class StormCorePlugin extends JavaPlugin {
     private ChatInputManager chatInputManager;
     private CommandBlockImportManager commandBlockImportManager;
     private StormMenus menus;
+    /** Null without the Oculus plugin. */
+    private OculusHook oculus;
 
     private ConfigManager configManager;
     private ModuleManager moduleManager;
@@ -86,8 +91,9 @@ public final class StormCorePlugin extends JavaPlugin {
         chatInputManager = new ChatInputManager(this);
         commandBlockImportManager = new CommandBlockImportManager(this);
 
+        oculus = connectOculus();
         menus = new StormMenus(this, npcManager, dialogLibrary, voiceManager, conversationManager, progressStore,
-                chatInputManager, commandBlockImportManager);
+                chatInputManager, commandBlockImportManager, oculus);
 
         commandManager.registerCommand(StormCoreCommand.create(this));
         commandManager.registerCommand(StormCoreCommand.createChoiceCommand(this));
@@ -109,9 +115,41 @@ public final class StormCorePlugin extends JavaPlugin {
         getComponentLogger().info(Component.text("StormCore has been enabled."));
     }
 
-    /** /storm reload: config.yml, dialogs and voices. NPC entities are left alone. */
+    private OculusHook connectOculus() {
+        if (!getServer().getPluginManager().isPluginEnabled("Oculus")) {
+            return null;
+        }
+        try {
+            final OculusHook hook = OculusBridge.connect(this, dialogLibrary, conversationManager, progressStore);
+            if (hook != null) {
+                return hook;
+            }
+        } catch (final LinkageError e) {
+            getLogger().log(java.util.logging.Level.FINE, "Oculus API classes missing", e);
+        }
+        getLogger().warning("Oculus is installed but has no dialog API — update it to use StormCore dialogs with its NPCs.");
+        return null;
+    }
+
+    /** Ends the player's talk, with an NPC of StormCore or of Oculus. */
+    public void stopTalks(final Player player) {
+        conversationManager.stopConversation(player);
+        if (oculus != null) {
+            oculus.stop(player);
+        }
+    }
+
+    public boolean isTalking(final Player player) {
+        return conversationManager.getSession(player).isPresent() || oculus != null && oculus.isTalking(player);
+    }
+
+    /** /storm reload: config.yml, dialogs, voices and oculus.yml. NPC entities are left alone. */
     public void reloadContent() {
         conversationManager.stopAll();
+        if (oculus != null) {
+            oculus.stopAll();
+            oculus.bindings().load();
+        }
         configManager.reload();
         me.stormgrizli.stormcoreplugin.lang.Lang.load(this);
         dialogLibrary.reload();

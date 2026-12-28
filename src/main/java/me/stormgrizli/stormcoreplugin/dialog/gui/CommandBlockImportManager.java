@@ -55,7 +55,7 @@ import java.util.regex.Pattern;
  */
 public final class CommandBlockImportManager implements Listener {
 
-    private record PendingImport(Location location, Consumer<Component> onSuccess, Runnable onCancel) {
+    private record PendingImport(Location location, Consumer<Component> onSuccess, Runnable onCancel, String initial, boolean plain) {
     }
 
     private static final Pattern TELLRAW_PREFIX = Pattern.compile("^/?tellraw\\s+\\S+\\s+", Pattern.CASE_INSENSITIVE);
@@ -71,6 +71,20 @@ public final class CommandBlockImportManager implements Listener {
     }
 
     public void startImport(final Player player, final Consumer<Component> onSuccess, final Runnable onCancel) {
+        startImport(player, onSuccess, onCancel, "", false);
+    }
+
+    /**
+     * Plain text instead of JSON.
+     *
+     * @param initial already in the field, to edit an existing text
+     */
+    public void startPlainImport(final Player player, final String initial, final Consumer<String> onSuccess, final Runnable onCancel) {
+        startImport(player, component -> onSuccess.accept(PlainTextComponentSerializer.plainText().serialize(component)), onCancel, initial, true);
+    }
+
+    private void startImport(final Player player, final Consumer<Component> onSuccess, final Runnable onCancel,
+                             final String initial, final boolean plain) {
         cancelImport(player, false);
 
         if (!player.isOp() && !player.hasPermission("minecraft.commandblock")) {
@@ -94,16 +108,18 @@ public final class CommandBlockImportManager implements Listener {
         final Location blockLocation = block.getLocation();
         block.setType(Material.COMMAND_BLOCK, false);
         if (block.getState() instanceof CommandBlock commandBlock) {
-            commandBlock.setCommand("");
-            commandBlock.setName("Dialog JSON Import");
+            commandBlock.setCommand(initial);
+            commandBlock.setName(plain ? "Dialog Text" : "Dialog JSON Import");
             commandBlock.update(true, false);
         }
 
-        pending.put(player.getUniqueId(), new PendingImport(blockLocation, onSuccess, onCancel));
+        pending.put(player.getUniqueId(), new PendingImport(blockLocation, onSuccess, onCancel, initial, plain));
         saveRecovery();
 
-        player.sendMessage(Lang.text(
-                "Right-click the command block, paste Adventure JSON or a /tellraw command into the field, "
+        player.sendMessage(Lang.text(plain
+                ? "Right-click the command block, type the text as it is (no JSON, no colors), "
+                        + "click Done, then right-click it again."
+                : "Right-click the command block, paste Adventure JSON or a /tellraw command into the field, "
                         + "click Done, then right-click it again.").color(NamedTextColor.YELLOW));
         player.sendMessage(Lang.text("Type 'cancel' in chat or Shift+Right-Click the block to abort.").color(NamedTextColor.GRAY));
     }
@@ -163,8 +179,13 @@ public final class CommandBlockImportManager implements Listener {
         }
 
         final String raw = commandBlock.getCommand();
-        if (raw == null || raw.isBlank()) {
+        if (raw == null || raw.isBlank() || raw.equals(session.initial())) {
             return; // first click just opens the editor; nothing typed yet
+        }
+        if (session.plain()) {
+            event.setCancelled(true);
+            finishImport(player, Component.text(raw.trim()));
+            return;
         }
 
         final String stripped = TELLRAW_PREFIX.matcher(raw.trim()).replaceFirst("");

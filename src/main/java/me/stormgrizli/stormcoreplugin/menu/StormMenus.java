@@ -20,6 +20,7 @@ import me.stormgrizli.stormcoreplugin.dialog.step.LockStep;
 import me.stormgrizli.stormcoreplugin.dialog.step.MessageStep;
 import me.stormgrizli.stormcoreplugin.dialog.step.SequenceStep;
 import me.stormgrizli.stormcoreplugin.dialog.step.SetFlagStep;
+import me.stormgrizli.stormcoreplugin.oculus.OculusHook;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Material;
@@ -64,6 +65,10 @@ public final class StormMenus {
     private final WalkStepMenus walkStepMenus;
     private final LockStepMenus lockStepMenus;
     private final StepEditorMenus stepEditorMenus;
+    private final OculusMenus oculusMenus;
+    private final OculusStepMenus oculusStepMenus;
+    /** Null without the Oculus plugin. */
+    private final OculusHook oculus;
     /** Last screen each player had open (rebuilt fresh on reopen). */
     private final java.util.Map<java.util.UUID, Consumer<Player>> lastScreen = new java.util.concurrent.ConcurrentHashMap<>();
     /** Last page + search filter of each list, per player — so "Back" returns to the same page. */
@@ -75,7 +80,7 @@ public final class StormMenus {
 
     public StormMenus(final StormCorePlugin plugin, final NpcManager npcManager, final DialogLibrary dialogLibrary,
                       final VoiceManager voiceManager, final ConversationManager conversations, final PlayerProgressStore progress,
-                      final ChatInputManager chat, final CommandBlockImportManager importer) {
+                      final ChatInputManager chat, final CommandBlockImportManager importer, final OculusHook oculus) {
         this.plugin = plugin;
         this.npcManager = npcManager;
         this.dialogLibrary = dialogLibrary;
@@ -89,6 +94,9 @@ public final class StormMenus {
         this.walkStepMenus = new WalkStepMenus(this);
         this.lockStepMenus = new LockStepMenus(this);
         this.stepEditorMenus = new StepEditorMenus(this);
+        this.oculusMenus = new OculusMenus(this);
+        this.oculusStepMenus = new OculusStepMenus(this);
+        this.oculus = oculus;
         instance = this;
     }
 
@@ -116,6 +124,15 @@ public final class StormMenus {
     /** Editors of the Choice, Condition, Set Flag and Wait steps. */
     public StepEditorMenus steps() {
         return stepEditorMenus;
+    }
+
+    /** The Oculus plugin's NPCs, or null if it isn't installed. */
+    public OculusHook oculus() {
+        return oculus;
+    }
+
+    public OculusStepMenus oculusSteps() {
+        return oculusStepMenus;
     }
 
     /** /storm: back to where the player left off, or the main menu the first time. */
@@ -166,6 +183,10 @@ public final class StormMenus {
         category(menu, player, 12, PERM_VOICE, Icons.category(Material.NOTE_BLOCK, "Voices",
                 "Typing sounds for dialogs:", "sound, volume, pitch, speed"),
                 p -> openVoiceList(p));
+        if (oculus != null) {
+            category(menu, player, 13, PERM_NPC, Icons.category(Material.ENDER_EYE, "Oculus NPCs",
+                    "Give your dialogs to", "NPCs of the Oculus plugin"), p -> oculusMenus.openList(p, listState(p, "oculus").page()));
+        }
         category(menu, player, 14, PERM_ADMIN, Icons.category(Material.PLAYER_HEAD, "Players",
                 "Story progress of online players:", "reset progress, story flags"), p -> playerMenus.openList(p, listState(p, "players").page()));
         category(menu, player, 16, null, Icons.category(Material.COMPARATOR, "Settings",

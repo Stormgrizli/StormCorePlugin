@@ -9,6 +9,8 @@ import me.stormgrizli.stormcoreplugin.dialog.step.ChoiceStep;
 import me.stormgrizli.stormcoreplugin.dialog.step.ClickBehavior;
 import me.stormgrizli.stormcoreplugin.dialog.step.ConditionStep;
 import me.stormgrizli.stormcoreplugin.dialog.step.MessageStep;
+import me.stormgrizli.stormcoreplugin.dialog.step.OculusActionStep;
+import me.stormgrizli.stormcoreplugin.dialog.step.OculusLineStep;
 import me.stormgrizli.stormcoreplugin.dialog.step.RunConsoleCommandStep;
 import me.stormgrizli.stormcoreplugin.dialog.step.RunPlayerCommandStep;
 import me.stormgrizli.stormcoreplugin.dialog.step.SequenceStep;
@@ -311,6 +313,12 @@ public final class ConversationManager {
         if (current == null || !handOver(player, current)) {
             stopConversation(player);
         }
+    }
+
+    /** The player starts a talk StormCore doesn't show itself (an Oculus NPC). */
+    public void leaveForOther(final Player player) {
+        leaveConversation(player);
+        cancelPreview(player.getUniqueId());
     }
 
     /**
@@ -718,6 +726,16 @@ public final class ConversationManager {
                     }
                     return;
                 }
+                case OculusActionStep action -> {
+                    // Only Oculus NPCs can do it: here it counts as "not possible".
+                    if (action.failed().isEmpty()) {
+                        currentIndex++;
+                    } else {
+                        session.setDiverted(true);
+                        currentSequenceId = action.failed();
+                        currentIndex = 0;
+                    }
+                }
                 case SetFlagStep flag -> {
                     progressStore.setFlag(player, flag.flag(), flag.value());
                     currentIndex++;
@@ -745,7 +763,7 @@ public final class ConversationManager {
                 .orElse(null);
     }
 
-    private boolean evaluate(final ConditionStep condition, final Player player) {
+    public boolean evaluate(final ConditionStep condition, final Player player) {
         return switch (condition.conditionType()) {
             case PERMISSION -> player.hasPermission(condition.value());
             case FLAG -> progressStore.hasFlag(player, condition.value());
@@ -995,11 +1013,13 @@ public final class ConversationManager {
             chooser.sendMessage(answer);
         }
 
-        if (option.continues()) {
+        // An Oculus action can't be done by this NPC, so the answer leads where a failed action does.
+        final String target = option.action().isEmpty() ? option.sequenceId() : option.failed();
+        if (target.isEmpty()) {
             runFrom(player, session, session.getSequenceId(), session.getMessageIndex() + 1);
         } else {
             session.setDiverted(true);
-            runFrom(player, session, option.sequenceId(), 0);
+            runFrom(player, session, target, 0);
         }
     }
 
@@ -1138,7 +1158,7 @@ public final class ConversationManager {
         return true;
     }
 
-    private boolean isUnlocked(final Player player, final LockStep lock, final String snapshot) {
+    public boolean isUnlocked(final Player player, final LockStep lock, final String snapshot) {
         if (progressStore.hasFlag(player, lock.flag())) {
             return true;
         }
@@ -1153,7 +1173,7 @@ public final class ConversationManager {
     }
 
     /** Block type at the lock's position, "" if unknown. Never loads a chunk. */
-    private String blockType(final LockStep lock) {
+    public String blockType(final LockStep lock) {
         if (lock.trigger() != LockStep.Trigger.BLOCK || !lock.hasBlock()) {
             return "";
         }
@@ -1164,7 +1184,7 @@ public final class ConversationManager {
         return world.getBlockAt(lock.x(), lock.y(), lock.z()).getType().name();
     }
 
-    private void markUnlocked(final Player player, final LockStep lock, final UUID homeNpcId) {
+    public void markUnlocked(final Player player, final LockStep lock, final UUID homeNpcId) {
         progressStore.setFlag(player, lock.flag(), true);
         progressStore.clearPendingLock(player, homeNpcId);
     }
@@ -1251,7 +1271,11 @@ public final class ConversationManager {
             return;
         }
         final SequenceStep raw = previewSteps.get(index);
-        final SequenceStep step = raw instanceof WalkLineStep line ? line.line() : raw;
+        final SequenceStep step = switch (raw) {
+            case WalkLineStep line -> line.line();
+            case OculusLineStep line -> MessageStep.createDefault(Component.text(line.text()));
+            default -> raw;
+        };
         if (step instanceof MessageStep message) {
             playPreviewMessage(player, sequence, message, generation, () -> {
                 final long displayTicks = Math.max(1L, message.displayDuration().toMillis() / MILLIS_PER_TICK);

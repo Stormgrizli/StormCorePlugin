@@ -14,8 +14,41 @@ import java.util.Objects;
  */
 public record ChoiceStep(String prompt, List<Option> options) implements SequenceStep {
 
-    public record Option(String label, String sequenceId) {
+    /**
+     * @param sequenceId where the answer leads; with an action: where it leads on success
+     * @param action     Oculus action done when this answer is picked, blank = none
+     * @param failed     where to go if the action wasn't possible, blank = next step
+     * @param cancelled  where to go if there was nothing to do, blank = next step
+     */
+    public record Option(String label, String sequenceId, String action, String failed, String cancelled) {
+        public Option(final String label, final String sequenceId) {
+            this(label, sequenceId, "", "", "");
+        }
+
+        public Option withLabel(final String newLabel) {
+            return new Option(newLabel, sequenceId, action, failed, cancelled);
+        }
+
+        public Option withSequenceId(final String target) {
+            return new Option(label, target, action, failed, cancelled);
+        }
+
+        public OculusActionStep toAction() {
+            return new OculusActionStep(action, sequenceId, failed, cancelled);
+        }
+
+        public Option withAction(final OculusActionStep a) {
+            return new Option(label, a.success(), a.action(), a.failed(), a.cancelled());
+        }
+
+        public Option withoutAction() {
+            return new Option(label, sequenceId);
+        }
+
         public Option {
+            action = action == null ? "" : action.trim();
+            failed = failed == null ? "" : failed.trim().toLowerCase();
+            cancelled = cancelled == null ? "" : cancelled.trim().toLowerCase();
             Objects.requireNonNull(label, "label must not be null");
             sequenceId = sequenceId == null ? "" : sequenceId.trim().toLowerCase();
         }
@@ -50,6 +83,11 @@ public record ChoiceStep(String prompt, List<Option> options) implements Sequenc
             final Map<String, Object> map = new LinkedHashMap<>();
             map.put("label", option.label());
             map.put("sequenceId", option.sequenceId());
+            if (!option.action().isEmpty()) {
+                map.put("action", option.action());
+                map.put("failed", option.failed());
+                map.put("cancelled", option.cancelled());
+            }
             raw.add(map);
         }
         final Map<String, Object> params = new LinkedHashMap<>();

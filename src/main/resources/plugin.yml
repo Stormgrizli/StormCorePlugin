@@ -4,7 +4,7 @@ main: me.stormgrizli.stormcoreplugin.StormCorePlugin
 author: Stormgrizli
 description: Story NPCs with typewriter dialogs, branching choices and custom skins.
 api-version: '1.21'
-softdepend: [PlaceholderAPI]
+softdepend: [PlaceholderAPI, Oculus]
 
 permissions:
   stormcore.admin:

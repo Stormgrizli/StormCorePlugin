@@ -5,6 +5,8 @@ import me.stormgrizli.stormcoreplugin.dialog.DialogSequence;
 import me.stormgrizli.stormcoreplugin.dialog.gui.SequenceEditorGuiService;
 import me.stormgrizli.stormcoreplugin.dialog.step.ChoiceStep;
 import me.stormgrizli.stormcoreplugin.dialog.step.ConditionStep;
+import me.stormgrizli.stormcoreplugin.dialog.step.OculusActionStep;
+import me.stormgrizli.stormcoreplugin.dialog.step.OculusLineStep;
 import me.stormgrizli.stormcoreplugin.dialog.step.SequenceStep;
 import me.stormgrizli.stormcoreplugin.dialog.step.SetFlagStep;
 import me.stormgrizli.stormcoreplugin.dialog.step.WaitStep;
@@ -50,6 +52,8 @@ public final class StepEditorMenus {
             case ConditionStep ignored -> openCondition(player, sequenceId, index);
             case SetFlagStep ignored -> openFlag(player, sequenceId, index);
             case WaitStep ignored -> editWait(player, sequenceId, index);
+            case OculusLineStep ignored -> m.oculusSteps().openLine(player, sequenceId, index);
+            case OculusActionStep ignored -> m.oculusSteps().openAction(player, sequenceId, index);
             default -> {
                 return false;
             }
@@ -216,7 +220,7 @@ public final class StepEditorMenus {
         menu.open(player);
     }
 
-    private ItemStack branchIcon(final Material material, final String name, final String target) {
+    ItemStack branchIcon(final Material material, final String name, final String target) {
         final boolean missing = !target.isEmpty() && !m.dialogLibrary.has(target);
         return Icons.action(missing ? Material.BARRIER : material, name + ": " + (target.isEmpty() ? "continue" : target),
                 target.isEmpty() ? "The dialog goes on with the next step" : missing ? "⚠ No such sequence!" : "Jumps to this sequence",
@@ -233,7 +237,7 @@ public final class StepEditorMenus {
                 () -> backToSequence(player, sequenceId));
     }
 
-    private void openChoice(final Player player, final String sequenceId, final int index) {
+    void openChoice(final Player player, final String sequenceId, final int index) {
         final ChoiceStep step = load(player, sequenceId, index, ChoiceStep.class);
         if (step == null) {
             return;
@@ -282,7 +286,7 @@ public final class StepEditorMenus {
                 } else {
                     m.importer.startImport(p, component -> {
                         editOptions(sequenceId, index, options -> options.set(option,
-                                new ChoiceStep.Option(toText(component), options.get(option).sequenceId())));
+                                options.get(option).withLabel(toText(component))));
                         openChoice(p, sequenceId, index);
                     }, () -> openChoice(p, sequenceId, index));
                 }
@@ -294,9 +298,12 @@ public final class StepEditorMenus {
                     "", "» Click to choose"), (p, t) -> m.pickSequence(p, "Answer " + (option + 1) + " leads to...", true, 0,
                     pp -> openChoice(pp, sequenceId, index), (pp, target) -> {
                         editOptions(sequenceId, index, options -> options.set(option,
-                                new ChoiceStep.Option(options.get(option).label(), target)));
+                                options.get(option).withSequenceId(target)));
                         openChoice(pp, sequenceId, index);
                     }));
+            if (m.oculus() != null || !o.action().isEmpty()) {
+                menu.set(36 + i, m.oculusSteps().answerIcon(o), (p, t) -> m.oculusSteps().openAnswer(p, sequenceId, index, option));
+            }
         }
 
         menu.set(menu.bottom(1), step.options().size() < MAX_CHOICE_OPTIONS
@@ -318,7 +325,7 @@ public final class StepEditorMenus {
         menu.open(player);
     }
 
-    private void editOptions(final String sequenceId, final int index, final Consumer<List<ChoiceStep.Option>> change) {
+    void editOptions(final String sequenceId, final int index, final Consumer<List<ChoiceStep.Option>> change) {
         update(sequenceId, index, ChoiceStep.class, c -> {
             final List<ChoiceStep.Option> options = new ArrayList<>(c.options());
             change.accept(options);
@@ -335,13 +342,13 @@ public final class StepEditorMenus {
         return PlainTextComponentSerializer.plainText().serialize(ColorUtil.colorize(stored));
     }
 
-    private static String shorten(final String text) {
+    static String shorten(final String text) {
         return text.length() <= 40 ? text : text.substring(0, 40) + "...";
     }
 
     // ------------------------------------------------------------------ helpers
 
-    private void add(final Player player, final String sequenceId, final SequenceStep step, final boolean openEditor) {
+    void add(final Player player, final String sequenceId, final SequenceStep step, final boolean openEditor) {
         final Optional<DialogSequence> sequence = m.dialogLibrary.get(sequenceId);
         if (sequence.isEmpty()) {
             StormMenus.error(player, "That sequence no longer exists.");
@@ -359,7 +366,7 @@ public final class StepEditorMenus {
         }
     }
 
-    private <T extends SequenceStep> T load(final Player player, final String sequenceId, final int index, final Class<T> type) {
+    <T extends SequenceStep> T load(final Player player, final String sequenceId, final int index, final Class<T> type) {
         if (!m.require(player, StormMenus.PERM_DIALOG)) {
             return null;
         }
@@ -378,7 +385,7 @@ public final class StepEditorMenus {
         return type.cast(steps.get(index));
     }
 
-    private <T extends SequenceStep> void update(final String sequenceId, final int index, final Class<T> type,
+    <T extends SequenceStep> void update(final String sequenceId, final int index, final Class<T> type,
                                                  final UnaryOperator<T> change) {
         m.dialogLibrary.get(sequenceId).ifPresent(seq -> {
             final List<SequenceStep> steps = new ArrayList<>(seq.steps());
@@ -389,7 +396,7 @@ public final class StepEditorMenus {
         });
     }
 
-    private void delete(final Player player, final String sequenceId, final int index, final Class<? extends SequenceStep> type,
+    void delete(final Player player, final String sequenceId, final int index, final Class<? extends SequenceStep> type,
                         final Consumer<Player> cancel) {
         m.confirm(player, "Delete step #" + (index + 1) + "?", "This cannot be undone.", p -> {
             m.dialogLibrary.get(sequenceId).ifPresent(seq -> {
@@ -403,7 +410,7 @@ public final class StepEditorMenus {
         }, cancel);
     }
 
-    private void backToSequence(final Player player, final String sequenceId) {
+    void backToSequence(final Player player, final String sequenceId) {
         if (m.dialogLibrary.has(sequenceId)) {
             player.openInventory(SequenceEditorGuiService.buildSequenceEditor(m.dialogLibrary, sequenceId));
         } else {
@@ -411,7 +418,7 @@ public final class StepEditorMenus {
         }
     }
 
-    private void backToTypes(final Player player, final String sequenceId) {
+    void backToTypes(final Player player, final String sequenceId) {
         if (m.dialogLibrary.has(sequenceId)) {
             player.openInventory(SequenceEditorGuiService.buildStepTypeSelector(sequenceId));
         } else {

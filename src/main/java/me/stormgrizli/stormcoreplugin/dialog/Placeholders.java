@@ -8,6 +8,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 
 import java.lang.reflect.Method;
+import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -32,46 +33,63 @@ public final class Placeholders {
     }
 
     public static String apply(final String text, final Player player, final NpcData npc) {
-        return replace(text, player, npc, false);
+        return apply(text, player, name(npc), id(npc), UnaryOperator.identity());
     }
 
     /** Same as {@link #apply(String, Player, NpcData)} but every substituted value is stripped to letters, digits, '_', '.', '-'. */
     public static String applyForConsole(final String text, final Player player, final NpcData npc) {
-        return replace(text, player, npc, true);
+        return applyForConsole(text, player, name(npc), id(npc));
+    }
+
+    public static String applyForConsole(final String text, final Player player, final String npcName, final String npcId) {
+        return apply(text, player, npcName, npcId, value -> CONSOLE_UNSAFE.matcher(value).replaceAll(""));
     }
 
     public static Component apply(final Component component, final Player player, final NpcData npc) {
         return component.replaceText(TextReplacementConfig.builder()
                 .match(TOKEN)
-                .replacement((match, builder) -> builder.content(resolve(match.group(), player, npc, false)))
+                .replacement((match, builder) -> builder.content(resolve(match.group(), player, name(npc), id(npc))))
                 .build());
     }
 
-    private static String replace(final String text, final Player player, final NpcData npc, final boolean consoleSafe) {
+    private static String name(final NpcData npc) {
+        return npc == null ? null : npc.displayNamePlain();
+    }
+
+    private static String id(final NpcData npc) {
+        return npc == null ? null : npc.internalId();
+    }
+
+    /**
+     * For NPCs that aren't StormCore's own.
+     *
+     * @param escape applied to every inserted value, not to the text around it
+     */
+    public static String apply(final String text, final Player player, final String npcName, final String npcId,
+                               final UnaryOperator<String> escape) {
         if (text.indexOf('%') < 0) {
             return text;
         }
         final Matcher matcher = TOKEN.matcher(text);
         final StringBuilder out = new StringBuilder();
         while (matcher.find()) {
-            matcher.appendReplacement(out, Matcher.quoteReplacement(resolve(matcher.group(), player, npc, consoleSafe)));
+            matcher.appendReplacement(out, Matcher.quoteReplacement(escape.apply(resolve(matcher.group(), player, npcName, npcId))));
         }
         matcher.appendTail(out);
         return out.toString();
     }
 
-    private static String resolve(final String token, final Player player, final NpcData npc, final boolean consoleSafe) {
+    private static String resolve(final String token, final Player player, final String npcName, final String npcId) {
         final String key = token.substring(1, token.length() - 1).toLowerCase();
-        final String value = switch (key) {
+        return switch (key) {
             case "player", "player_name" -> player == null ? token : player.getName();
             case "player_uuid" -> player == null ? token : player.getUniqueId().toString();
             case "player_displayname" -> player == null ? token : PlainTextComponentSerializer.plainText().serialize(player.displayName());
-            case "npc" -> npc == null ? token : npc.displayNamePlain();
-            case "npc_id" -> npc == null ? token : npc.internalId();
+            case "npc" -> npcName == null ? token : npcName;
+            case "npc_id" -> npcId == null ? token : npcId;
             case "world" -> player == null ? token : player.getWorld().getName();
             default -> papi(token, player);
         };
-        return consoleSafe ? CONSOLE_UNSAFE.matcher(value).replaceAll("") : value;
     }
 
     private static String papi(final String token, final Player player) {

@@ -12,14 +12,20 @@ public final class StepExecutor {
     }
 
     public static void execute(final SequenceStep step, final Player player, final NpcData npc, final JavaPlugin plugin) {
+        execute(step, player, npc == null ? null : npc.displayNamePlain(), npc == null ? null : npc.internalId(), plugin);
+    }
+
+    /** For NPCs that aren't StormCore's own. */
+    public static void execute(final SequenceStep step, final Player player, final String npcName, final String npcId,
+                               final JavaPlugin plugin) {
         switch (step) {
             // Console commands only ever receive sanitized placeholder values — a
             // player-controlled PlaceholderAPI value (nickname, etc.) must never be
             // able to inject extra arguments or a second command into a console call.
             case RunConsoleCommandStep console -> plugin.getServer().dispatchCommand(
-                    plugin.getServer().getConsoleSender(), Placeholders.applyForConsole(console.command(), player, npc));
+                    plugin.getServer().getConsoleSender(), Placeholders.applyForConsole(console.command(), player, npcName, npcId));
             case RunPlayerCommandStep playerCmd -> player.performCommand(
-                    stripSlash(Placeholders.apply(playerCmd.command(), player, npc)));
+                    stripSlash(Placeholders.apply(playerCmd.command(), player, npcName, npcId, value -> value)));
             default -> { }
         }
     }

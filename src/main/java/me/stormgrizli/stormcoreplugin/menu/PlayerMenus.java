@@ -36,7 +36,7 @@ public final class PlayerMenus {
         m.paginate(menu, online, page, 45,
                 target -> Icons.head(target, target.getName(),
                         "Story flags: " + m.progress.getFlags(target).size(),
-                        m.conversations.getSession(target).isPresent() ? "Talking to an NPC right now" : null,
+                        m.plugin.isTalking(target) ? "Talking to an NPC right now" : null,
                         "", "» Click to manage"),
                 (p, target, t) -> openPlayer(p, target.getUniqueId()),
                 this::openList);
@@ -74,17 +74,17 @@ public final class PlayerMenus {
                 "Flags are not touched.", pp -> {
                     final Player tg = target(pp, targetId);
                     if (tg != null) {
-                        m.conversations.stopConversation(tg);
+                        m.plugin.stopTalks(tg);
                         final int removed = m.progress.resetAllProgress(tg);
                         StormMenus.ok(pp, "Reset " + tg.getName() + "'s progress with " + removed + " NPC(s).");
                         openPlayer(pp, targetId);
                     }
                 }, pp -> openPlayer(pp, targetId)));
-        menu.set(16, Icons.action(Material.BELL, "Stop Conversation", m.conversations.getSession(target).isPresent()
+        menu.set(16, Icons.action(Material.BELL, "Stop Conversation", m.plugin.isTalking(target)
                 ? "Ends the talk running right now" : "Not talking to anyone"), (p, t) -> {
             final Player tg = target(p, targetId);
             if (tg != null) {
-                m.conversations.stopConversation(tg);
+                m.plugin.stopTalks(tg);
                 StormMenus.ok(p, "Conversation of " + tg.getName() + " stopped.");
                 openPlayer(p, targetId);
             }
@@ -169,7 +169,7 @@ public final class PlayerMenus {
                     }
                     final Player tg = target(p, targetId);
                     if (tg != null) {
-                        m.conversations.stopConversation(tg);
+                        m.plugin.stopTalks(tg);
                         m.progress.resetProgress(tg, npc.persistentNpcId());
                         StormMenus.ok(p, "Reset " + tg.getName() + "'s progress with " + npc.internalId() + ".");
                         openNpcProgress(p, targetId, page);
