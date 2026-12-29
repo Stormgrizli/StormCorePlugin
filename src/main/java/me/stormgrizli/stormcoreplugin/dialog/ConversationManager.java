@@ -2,6 +2,7 @@ package me.stormgrizli.stormcoreplugin.dialog;
 
 import me.stormgrizli.stormcoreplugin.lang.Lang;
 import me.stormgrizli.stormcoreplugin.dialog.npc.ConversationSession;
+import me.stormgrizli.stormcoreplugin.dialog.npc.NpcBodies;
 import me.stormgrizli.stormcoreplugin.dialog.npc.ConversationSession.ConversationState;
 import me.stormgrizli.stormcoreplugin.dialog.npc.NpcData;
 import me.stormgrizli.stormcoreplugin.dialog.npc.NpcManager;
@@ -43,7 +44,9 @@ import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.HexFormat;
+import java.util.Set;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -74,6 +77,8 @@ public final class ConversationManager {
     private static final long RADIUS_CHECK_PERIOD_TICKS = 5L;
     private static final long MILLIS_PER_TICK = 50L;
     private static final int MAX_STEPS_PER_WALK = 64;
+    /** The gesture of a line that has none of its own. */
+    private static final String TALK_GESTURE = "talk";
     private static final long TYPING_MILLIS = 45L;
     private static final long MIN_TYPING_MILLIS = 400L;
     private static final Duration PLAYER_LINE_SHOWN = Duration.ofMillis(1200);
@@ -102,6 +107,8 @@ public final class ConversationManager {
     private final Map<UUID, TypewriterTask> previewTypewriters = new ConcurrentHashMap<>();
     private final Map<UUID, BukkitTask> previewTasks = new ConcurrentHashMap<>();
     private final Map<UUID, Integer> previewGeneration = new ConcurrentHashMap<>();
+
+    private final Set<Listener> listeners = new HashSet<>();
 
     private final List<BukkitTask> timers = new ArrayList<>();
 
@@ -934,6 +941,9 @@ public final class ConversationManager {
                 return;
             }
             // The typewriter stays registered: it holds the finished line until cancelTypewriter hides it.
+            if (original.gesture().isEmpty()) {
+                perform(speaker.persistentNpcId(), "");
+            }
 
             final boolean persistUntilClick = !walkLine && (isSelf || current.isManualReveal());
             current.setManualReveal(false);
@@ -945,6 +955,11 @@ public final class ConversationManager {
             current.setState(ConversationState.AUTO_WAITING);
             scheduleAutoAdvance(player, current, sequenceId, index, message);
         };
+
+        // While the player speaks (a "walking line" by somebody else) the NPC listens.
+        final boolean npcTalks = speakerName.equals(speaker.displayName());
+        listenNow(speaker.persistentNpcId(), player);
+        perform(speaker.persistentNpcId(), !original.gesture().isEmpty() ? original.gesture() : npcTalks ? TALK_GESTURE : "");
 
         final Location origin = locationOf(speaker);
         final TypewriterTask typewriterTask = new TypewriterTask(plugin, voiceManager, player, resolved,
@@ -1124,6 +1139,49 @@ public final class ConversationManager {
         runFrom(player, session, ASIDE, 0);
     }
 
+    // ------------------------------------------------------------------ animated bodies
+
+    /** Who talks to an NPC, as its animated body knows it. */
+    private record Listener(UUID npcId, UUID playerId) {
+    }
+
+    private void perform(final UUID npcId, final String gesture) {
+        if (npcManager.getBodies() != null) {
+            npcManager.getBodies().perform(npcId, gesture);
+        }
+    }
+
+    private void listenNow(final UUID npcId, final Player player) {
+        if (npcManager.getBodies() != null) {
+            listeners.add(new Listener(npcId, player.getUniqueId()));
+            npcManager.getBodies().listen(npcId, player);
+        }
+    }
+
+    /** Tells the bodies who began and who stopped talking; a talk can end in many ways. */
+    private void updateListeners() {
+        final NpcBodies bodies = npcManager.getBodies();
+        if (bodies == null) {
+            return;
+        }
+        final Set<Listener> now = new HashSet<>();
+        for (final ConversationSession session : sessions.values()) {
+            final Player player = plugin.getServer().getPlayer(session.getPlayerId());
+            if (player != null && !session.isPaused() && session.getState() != ConversationState.SEQUENCE_COMPLETE) {
+                now.add(new Listener(session.getNpcId(), session.getPlayerId()));
+                bodies.listen(session.getNpcId(), player); // also a body that was made a moment ago
+            }
+        }
+        for (final Listener old : listeners) {
+            final Player player = plugin.getServer().getPlayer(old.playerId());
+            if (!now.contains(old) && player != null) {
+                bodies.dismiss(old.npcId(), player);
+            }
+        }
+        listeners.clear();
+        listeners.addAll(now);
+    }
+
     // ------------------------------------------------------------------ facing
 
     private void faceIfEnabled(final UUID npcId, final Player player) {
@@ -1180,6 +1238,7 @@ public final class ConversationManager {
      * talking NPCs turned towards their player.
      */
     private void tickActiveSessions() {
+        updateListeners();
         for (final Map.Entry<UUID, ConversationSession> entry : List.copyOf(sessions.entrySet())) {
             final ConversationSession session = entry.getValue();
             if (session.isPaused()) {

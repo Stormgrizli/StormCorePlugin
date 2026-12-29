@@ -185,6 +185,18 @@ public final class NpcMenus {
         menu.set(15, Icons.action(Material.PLAYER_HEAD, "Skin: " + (npc.skin() == null ? "default" : npc.skin().describe()),
                 npc.skin() != null && !npc.skin().isResolved() ? "⚠ Not applied yet (loading or failed)" : "Only for MANNEQUIN NPCs.", "",
                 "» Click, then type the source in chat"), (p, t) -> promptSkin(p, id));
+        if (npcs.getBodies() != null) {
+            final boolean mannequin = npc.entityType() == EntityType.MANNEQUIN;
+            final boolean live = NpcManager.wantsBody(npc);
+            menu.set(22, Icons.toggle("Live Animations", live && mannequin, "Breathes, looks around, gets bored,",
+                    "shows gestures and bends its knees", "when it walks. Needs the Oculus pack.",
+                    mannequin ? null : "Only for MANNEQUIN NPCs."), (p, t) -> {
+                if (mannequin) {
+                    npcs.setWantsBody(id, !live);
+                    openAppearance(p, id);
+                }
+            });
+        }
         m.nav(menu, p -> openNpc(p, id));
         menu.remember(pl -> openAppearance(pl, id));
         menu.open(player);

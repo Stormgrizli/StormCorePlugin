@@ -65,6 +65,8 @@ public final class NpcManager {
     private final NpcWalker walker;
     /** NPCs of another plugin that walk too, null = none. */
     private NpcGuests guests;
+    /** Draws animated bodies for the mannequins, null = nobody does. */
+    private NpcBodies bodies;
 
     public NpcManager(final JavaPlugin plugin, final NpcStorage storage, final SkinService skinService) {
         this.plugin = Objects.requireNonNull(plugin, "plugin must not be null");
@@ -88,6 +90,43 @@ public final class NpcManager {
         guests = Objects.requireNonNull(newGuests, "guests must not be null");
         startGuestPatrols();
     }
+
+    // ------------------------------------------------------------------ animated bodies
+
+    public void setBodies(final NpcBodies newBodies) {
+        bodies = Objects.requireNonNull(newBodies, "bodies must not be null");
+        List.copyOf(liveEntities.keySet()).forEach(this::dress);
+    }
+
+    /** Null if no plugin draws animated bodies. */
+    public NpcBodies getBodies() {
+        return bodies;
+    }
+
+    public static boolean wantsBody(final NpcData npc) {
+        return !"false".equals(String.valueOf(npc.metadata().get(NpcData.META_LIVE_BODY)));
+    }
+
+    public void setWantsBody(final UUID id, final boolean wanted) {
+        get(id).ifPresent(npc -> {
+            updateNpc(npc.withMetadata(NpcData.META_LIVE_BODY, wanted ? null : false));
+            dress(id);
+        });
+    }
+
+    private void dress(final UUID id) {
+        final NpcData npc = npcs.get(id);
+        if (bodies == null) {
+            return;
+        }
+        if (npc != null && liveEntities.get(id) instanceof Mannequin mannequin && mannequin.isValid() && wantsBody(npc)) {
+            bodies.dress(id, mannequin, npc.skin());
+        } else {
+            bodies.undress(id);
+        }
+    }
+
+    // ------------------------------------------------------------------ guests
 
     /** Starts the patrols of guests that aren't walking yet. */
     public void startGuestPatrols() {
@@ -253,6 +292,7 @@ public final class NpcManager {
             entity.remove();
         }
         npcs.remove(id);
+        dress(id);
         respawnHistory.remove(id);
         storage.delete(id);
     }
@@ -332,6 +372,7 @@ public final class NpcManager {
         } catch (final RuntimeException e) {
             plugin.getLogger().log(Level.WARNING, "Could not apply skin to NPC " + npc.internalId(), e);
         }
+        dress(npcId);
     }
 
     // ------------------------------------------------------------------ lookup

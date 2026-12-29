@@ -1,5 +1,7 @@
 package me.stormgrizli.stormcoreplugin.menu;
 
+import me.stormgrizli.stormcoreplugin.dialog.npc.NpcData;
+import me.stormgrizli.stormcoreplugin.dialog.npc.NpcManager;
 import me.stormgrizli.stormcoreplugin.dialog.step.ChoiceStep;
 import me.stormgrizli.stormcoreplugin.dialog.step.OculusActionStep;
 import me.stormgrizli.stormcoreplugin.dialog.step.OculusLineStep;
@@ -8,6 +10,7 @@ import me.stormgrizli.stormcoreplugin.oculus.TagText;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Material;
+import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.inventory.ItemStack;
@@ -15,6 +18,7 @@ import org.bukkit.inventory.ItemStack;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -30,6 +34,7 @@ public final class OculusStepMenus {
 
     /** Oculus shows a gesture for about three seconds. */
     private static final long PREVIEW_TICKS = 70L;
+    private static final double PREVIEW_DISTANCE = 32.0;
     /** A tag with a number, like {@code pause:20}. */
     private static final Pattern NUMBER_TAG = Pattern.compile("([^:]+:)(\\d+)");
     private static final int MAX_TAG_NUMBER = 200;
@@ -95,7 +100,7 @@ public final class OculusStepMenus {
                     reopen.accept(pp);
                 }));
         if (!step.gesture().isEmpty()) {
-            menu.set(menu.bottom(6), Icons.action(Material.EMERALD, "▶ Show Gesture", "The nearest Oculus NPC shows it"),
+            menu.set(menu.bottom(6), Icons.action(Material.EMERALD, "▶ Show Gesture", "The nearest NPC shows it"),
                     (p, t) -> show(p, step.gesture(), reopen));
         }
         menu.set(menu.bottom(4), Icons.danger(Material.BARRIER, slot.deleteLabel()), (p, t) -> slot.delete().accept(p));
@@ -310,17 +315,32 @@ public final class OculusStepMenus {
         menu.open(player);
     }
 
-    /** Closes the menu so the nearest Oculus NPC can be seen showing the gesture, then opens it again. */
+    private double distance(final Player player, final NpcData npc) {
+        return m.npcManager.place(npc.persistentNpcId()).filter(place -> place.getWorld().equals(player.getWorld()))
+                .map(place -> place.distance(player.getLocation())).orElse(Double.MAX_VALUE);
+    }
+
+    /** Closes the menu so the nearest NPC can be seen showing the gesture, then opens it again. */
     private void show(final Player player, final String gesture, final Consumer<Player> reopen) {
-        final Optional<OculusHook.Npc> nearest = m.oculus() == null ? Optional.empty() : m.oculus().npcs().stream()
-                .filter(n -> n.place() != null && player.getWorld().equals(n.place().getWorld()))
-                .min(Comparator.comparingDouble(n -> n.place().distanceSquared(player.getLocation())));
-        if (nearest.isEmpty() || !m.oculus().preview(player, nearest.get().id(), gesture)) {
-            StormMenus.error(player, "Stand near an Oculus NPC that isn't talking to anyone.");
+        final Optional<NpcData> nearest = m.oculus() == null ? Optional.empty() : m.npcManager.getWalkers().stream()
+                .filter(n -> distance(player, n) <= PREVIEW_DISTANCE
+                        && (m.npcManager.isGuest(n.persistentNpcId()) || n.entityType() == EntityType.MANNEQUIN && NpcManager.wantsBody(n)))
+                .min(Comparator.comparingDouble(n -> distance(player, n)));
+        final UUID id = nearest.map(NpcData::persistentNpcId).orElse(null);
+        final boolean guest = id != null && m.npcManager.isGuest(id);
+        if (id == null || m.conversations.isNpcInConversation(id)
+                || guest && !m.oculus().preview(player, nearest.get().internalId(), gesture)) {
+            StormMenus.error(player, "Stand near an NPC that isn't talking to anyone.");
             return;
+        }
+        if (!guest) {
+            m.oculus().bodies().perform(id, gesture);
         }
         player.closeInventory();
         m.plugin.getServer().getScheduler().runTaskLater(m.plugin, () -> {
+            if (!guest && !m.conversations.isNpcInConversation(id)) {
+                m.oculus().bodies().perform(id, "");
+            }
             if (!player.isOnline()) {
                 return;
             }

@@ -37,6 +37,9 @@ public record NpcData(UUID persistentNpcId, UUID runtimeEntityUuid, String inter
     /** true = walking out of the talk radius pauses the talk (go on by clicking the NPC) instead of resetting it. */
     public static final String META_PAUSE_ON_LEAVE = "pauseOnLeave";
 
+    /** false = a plain mannequin even if another plugin could draw an animated body. */
+    public static final String META_LIVE_BODY = "liveBody";
+
     public NpcData {
         Objects.requireNonNull(persistentNpcId, "persistentNpcId must not be null");
         Objects.requireNonNull(internalId, "internalId must not be null");

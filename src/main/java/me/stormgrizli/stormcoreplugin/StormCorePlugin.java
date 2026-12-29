@@ -96,6 +96,7 @@ public final class StormCorePlugin extends JavaPlugin {
         if (oculus != null) {
             npcManager.getWalker().setBusyCheck(id -> conversationManager.isNpcInConversation(id) || oculus.isExpected(id));
             npcManager.setGuests(new OculusGuests(oculus));
+            npcManager.setBodies(oculus.bodies());
         }
         menus = new StormMenus(this, npcManager, dialogLibrary, voiceManager, conversationManager, progressStore,
                 chatInputManager, commandBlockImportManager, oculus);

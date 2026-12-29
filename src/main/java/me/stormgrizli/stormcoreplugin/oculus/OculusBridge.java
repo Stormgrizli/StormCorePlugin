@@ -8,6 +8,7 @@ import me.stormgrizli.stormcoreplugin.dialog.ConversationManager;
 import me.stormgrizli.stormcoreplugin.dialog.DialogLibrary;
 import me.stormgrizli.stormcoreplugin.dialog.PlayerProgressStore;
 import me.stormgrizli.stormcoreplugin.dialog.VoiceManager;
+import me.stormgrizli.stormcoreplugin.dialog.npc.NpcBodies;
 import me.stormgrizli.stormcoreplugin.dialog.npc.NpcManager;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
@@ -38,6 +39,7 @@ public final class OculusBridge implements OculusHook, Listener {
     final NpcManager npcManager;
     final VoiceManager voices;
     private final OculusBindings bindings;
+    private final OculusBodies bodies;
     private final Map<UUID, OculusTalk> talks = new HashMap<>();
 
     private OculusBridge(final JavaPlugin plugin, final DialogLibrary library, final ConversationManager conversations,
@@ -50,6 +52,7 @@ public final class OculusBridge implements OculusHook, Listener {
         this.bindings = bindings;
         this.npcManager = npcManager;
         this.voices = voices;
+        this.bodies = new OculusBodies(plugin, this::api);
     }
 
     /** Null if this Oculus has no dialog API or an old one. */
@@ -198,6 +201,11 @@ public final class OculusBridge implements OculusHook, Listener {
     @Override
     public boolean isExpected(final UUID progressId) {
         return talks.values().stream().anyMatch(talk -> talk.isExpectedBy(progressId));
+    }
+
+    @Override
+    public NpcBodies bodies() {
+        return bodies;
     }
 
     @Override

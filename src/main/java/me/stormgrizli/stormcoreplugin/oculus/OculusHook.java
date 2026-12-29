@@ -1,5 +1,6 @@
 package me.stormgrizli.stormcoreplugin.oculus;
 
+import me.stormgrizli.stormcoreplugin.dialog.npc.NpcBodies;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
 
@@ -47,6 +48,9 @@ public interface OculusHook {
 
     /** True while it walked somewhere in a talk and the player still has to come there: it doesn't patrol then. */
     boolean isExpected(UUID progressId);
+
+    /** Animated bodies for StormCore's own mannequins. */
+    NpcBodies bodies();
 
     OculusBindings bindings();
 
