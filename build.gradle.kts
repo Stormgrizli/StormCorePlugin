@@ -10,7 +10,13 @@ repositories {
 
 dependencies {
     compileOnly("io.papermc.paper:paper-api:26.3.build.+")
-    compileOnly(files("libs/oculus-api-1.jar")) // provided by the Oculus plugin at runtime, see docs/NPC_API.md
+    // Provided by the Oculus plugin at runtime, see docs/NPC_API.md
+    if (gradle.parent != null) {
+        // Inside the Oculus project: straight from its sources.
+        compileOnly("derti:Oculus") { targetConfiguration = "oculusApi" }
+    } else {
+        compileOnly(files("libs/oculus-api-1.jar"))
+    }
 }
 
 java {
