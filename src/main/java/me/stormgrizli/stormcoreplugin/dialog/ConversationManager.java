@@ -886,6 +886,30 @@ public final class ConversationManager {
         typewriterTask.start();
     }
 
+    /**
+     * Shows a line outside of a conversation of StormCore: types it, holds it for its display time, then its delay.
+     *
+     * @return stops it and hides the line; {@code onEnd} isn't called then
+     */
+    public Runnable playAside(final Player player, final Component speakerName, final Location origin, final MessageStep message,
+                              final Runnable onEnd) {
+        final BukkitTask[] pause = new BukkitTask[1];
+        final TypewriterTask[] line = new TypewriterTask[1];
+        line[0] = new TypewriterTask(plugin, voiceManager, player, message, speakerName, origin, false, () ->
+                pause[0] = plugin.getServer().getScheduler().runTaskLater(plugin, () -> {
+                    line[0].cancel();
+                    pause[0] = plugin.getServer().getScheduler().runTaskLater(plugin, onEnd,
+                            Math.max(1L, message.delayAfter().toMillis() / MILLIS_PER_TICK));
+                }, Math.max(1L, message.displayDuration().toMillis() / MILLIS_PER_TICK)));
+        line[0].start();
+        return () -> {
+            line[0].cancel();
+            if (pause[0] != null) {
+                pause[0].cancel();
+            }
+        };
+    }
+
     private Location locationOf(final NpcData npc) {
         return npcManager.getLiveEntity(npc.persistentNpcId())
                 .map(Entity::getLocation)

@@ -15,7 +15,7 @@ dependencies {
         // Inside the Oculus project: straight from its sources.
         compileOnly("derti:Oculus") { targetConfiguration = "oculusApi" }
     } else {
-        compileOnly(files("libs/oculus-api-1.jar"))
+        compileOnly(files("libs/oculus-api-2.jar"))
     }
 }
 

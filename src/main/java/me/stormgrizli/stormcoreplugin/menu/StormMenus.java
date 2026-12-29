@@ -131,6 +131,10 @@ public final class StormMenus {
         return oculus;
     }
 
+    OculusMenus oculusNpcs() {
+        return oculusMenus;
+    }
+
     public OculusStepMenus oculusSteps() {
         return oculusStepMenus;
     }
@@ -185,7 +189,7 @@ public final class StormMenus {
                 p -> openVoiceList(p));
         if (oculus != null) {
             category(menu, player, 13, PERM_NPC, Icons.category(Material.ENDER_EYE, "Oculus NPCs",
-                    "Give your dialogs to", "NPCs of the Oculus plugin"), p -> oculusMenus.openList(p, listState(p, "oculus").page()));
+                    "NPCs of the Oculus plugin:", "dialogs, position, walking"), p -> oculusMenus.openList(p, listState(p, "oculus").page()));
         }
         category(menu, player, 14, PERM_ADMIN, Icons.category(Material.PLAYER_HEAD, "Players",
                 "Story progress of online players:", "reset progress, story flags"), p -> playerMenus.openList(p, listState(p, "players").page()));

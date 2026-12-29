@@ -805,8 +805,6 @@
  "and goes on once they come close": "и продолжится, когда он подойдёт",
  "from the NPC when it arrives": "от NPC, когда тот дошёл",
  "Oculus NPCs": "NPC Oculus",
- "Give your dialogs to": "Назначь свои диалоги",
- "NPCs of the Oculus plugin": "персонажам плагина Oculus",
  "⚠ Oculus has no such NPC": "⚠ В Oculus нет такого NPC",
  "Plays the dialog of Oculus itself": "Говорит собственный диалог Oculus",
  "Oculus has no NPCs yet": "В Oculus пока нет NPC",
@@ -856,5 +854,11 @@
  "Text": "Текст",
  "If it worked: {0}": "Если получилось: {0}",
  "If not possible (no money...): {0}": "Если нельзя (нет денег...): {0}",
- "If there was nothing to do: {0}": "Если делать нечего: {0}"
+ "If there was nothing to do: {0}": "Если делать нечего: {0}",
+ "NPCs of the Oculus plugin:": "Персонажи плагина Oculus:",
+ "dialogs, position, walking": "диалоги, место, ходьба",
+ "Somebody is talking to this NPC right now.": "С этим NPC сейчас кто-то говорит.",
+ "Forget This NPC": "Забыть этого NPC",
+ "Deletes its dialog list and routes": "Удалит его список диалогов и маршруты",
+ "Forget '{0}'?": "Забыть '{0}'?"
 }

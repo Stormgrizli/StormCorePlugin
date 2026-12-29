@@ -29,6 +29,7 @@ import me.stormgrizli.stormcoreplugin.menu.MenuMemoryListener;
 import me.stormgrizli.stormcoreplugin.menu.StormMenus;
 import net.kyori.adventure.text.Component;
 import me.stormgrizli.stormcoreplugin.oculus.OculusBridge;
+import me.stormgrizli.stormcoreplugin.oculus.OculusGuests;
 import me.stormgrizli.stormcoreplugin.oculus.OculusHook;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -92,6 +93,10 @@ public final class StormCorePlugin extends JavaPlugin {
         commandBlockImportManager = new CommandBlockImportManager(this);
 
         oculus = connectOculus();
+        if (oculus != null) {
+            npcManager.getWalker().setBusyCheck(id -> conversationManager.isNpcInConversation(id) || oculus.isExpected(id));
+            npcManager.setGuests(new OculusGuests(oculus));
+        }
         menus = new StormMenus(this, npcManager, dialogLibrary, voiceManager, conversationManager, progressStore,
                 chatInputManager, commandBlockImportManager, oculus);
 
@@ -120,7 +125,7 @@ public final class StormCorePlugin extends JavaPlugin {
             return null;
         }
         try {
-            final OculusHook hook = OculusBridge.connect(this, dialogLibrary, conversationManager, progressStore);
+            final OculusHook hook = OculusBridge.connect(this, dialogLibrary, conversationManager, progressStore, npcManager, voiceManager);
             if (hook != null) {
                 return hook;
             }
@@ -149,6 +154,7 @@ public final class StormCorePlugin extends JavaPlugin {
         if (oculus != null) {
             oculus.stopAll();
             oculus.bindings().load();
+            npcManager.startGuestPatrols();
         }
         configManager.reload();
         me.stormgrizli.stormcoreplugin.lang.Lang.load(this);

@@ -7,15 +7,18 @@ import derti.oculus.api.OculusNpcInteractEvent;
 import me.stormgrizli.stormcoreplugin.dialog.ConversationManager;
 import me.stormgrizli.stormcoreplugin.dialog.DialogLibrary;
 import me.stormgrizli.stormcoreplugin.dialog.PlayerProgressStore;
+import me.stormgrizli.stormcoreplugin.dialog.VoiceManager;
+import me.stormgrizli.stormcoreplugin.dialog.npc.NpcManager;
+import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.logging.Level;
@@ -26,32 +29,39 @@ import java.util.logging.Level;
  */
 public final class OculusBridge implements OculusHook, Listener {
 
+    private static final int NEEDED_VERSION = 2;
+
     final JavaPlugin plugin;
     final DialogLibrary library;
     final ConversationManager conversations;
     final PlayerProgressStore progress;
+    final NpcManager npcManager;
+    final VoiceManager voices;
     private final OculusBindings bindings;
     private final Map<UUID, OculusTalk> talks = new HashMap<>();
 
     private OculusBridge(final JavaPlugin plugin, final DialogLibrary library, final ConversationManager conversations,
-                         final PlayerProgressStore progress, final OculusBindings bindings) {
+                         final PlayerProgressStore progress, final OculusBindings bindings, final NpcManager npcManager,
+                         final VoiceManager voices) {
         this.plugin = plugin;
         this.library = library;
         this.conversations = conversations;
         this.progress = progress;
         this.bindings = bindings;
+        this.npcManager = npcManager;
+        this.voices = voices;
     }
 
-    /** Null if this Oculus has no dialog API. */
+    /** Null if this Oculus has no dialog API or an old one. */
     public static OculusHook connect(final JavaPlugin plugin, final DialogLibrary library, final ConversationManager conversations,
-                                     final PlayerProgressStore progress) {
+                                     final PlayerProgressStore progress, final NpcManager npcManager, final VoiceManager voices) {
         final OculusNpcApi api = plugin.getServer().getServicesManager().load(OculusNpcApi.class);
-        if (api == null) {
+        if (api == null || api.version() < NEEDED_VERSION) {
             return null;
         }
         final OculusBindings bindings = new OculusBindings(plugin);
         bindings.load();
-        final OculusBridge bridge = new OculusBridge(plugin, library, conversations, progress, bindings);
+        final OculusBridge bridge = new OculusBridge(plugin, library, conversations, progress, bindings, npcManager, voices);
         plugin.getServer().getPluginManager().registerEvents(bridge, plugin);
         plugin.getLogger().info("Connected to Oculus (dialog API " + api.version() + ", " + api.npcs().size() + " NPCs).");
         return bridge;
@@ -61,25 +71,63 @@ public final class OculusBridge implements OculusHook, Listener {
     public void onNpc(final OculusNpcInteractEvent event) {
         final Player player = event.getPlayer();
         final String npcId = event.getNpcId();
+        final OculusTalk away = talks.get(player.getUniqueId());
+        if (away != null && away.isAway()) {
+            if (away.npcId().equals(npcId)) {
+                event.setCancelled(true);
+                away.clicked();
+                return;
+            }
+            away.close(); // talks to somebody else now
+        }
         final OculusBindings.Binding binding = bindings.get(npcId);
-        final OculusNpcApi api = api();
-        if (binding.dialogs().isEmpty() || api == null) {
+        if (binding.dialogs().isEmpty()) {
             return; // nothing assigned: Oculus plays its own dialog
         }
         event.setCancelled(true);
-        final Optional<NpcSession> session = api.open(plugin, player, npcId);
-        if (session.isEmpty()) {
-            return;
+        final OculusTalk talk = new OculusTalk(this, player, npcId, npcName(npcId));
+        if (open(talk)) {
+            guard(talk, talk::start);
+        }
+    }
+
+    /** Opens the conversation of Oculus for a talk that begins or goes on after a walk. */
+    boolean open(final OculusTalk talk) {
+        final OculusNpcApi api = api();
+        final Player player = talk.player();
+        final NpcSession session = api == null ? null : api.open(plugin, player, talk.npcId()).orElse(null);
+        if (session == null) {
+            return false;
         }
         conversations.leaveForOther(player);
-        final OculusTalk talk = new OculusTalk(this, session.get(), npcName(npcId));
         talks.put(player.getUniqueId(), talk);
-        session.get().onClose(reason -> talks.remove(player.getUniqueId(), talk));
+        talk.opened(session);
+        session.onClose(reason -> {
+            if (!talk.isAway()) {
+                talks.remove(player.getUniqueId(), talk);
+            }
+        });
+        return true;
+    }
+
+    void forget(final OculusTalk talk) {
+        talks.remove(talk.player().getUniqueId(), talk);
+    }
+
+    void guard(final OculusTalk talk, final Runnable action) {
         try {
-            talk.start();
+            action.run();
         } catch (final RuntimeException e) {
-            plugin.getLogger().log(Level.SEVERE, "Dialog with Oculus NPC '" + npcId + "' failed", e);
-            session.get().close();
+            plugin.getLogger().log(Level.SEVERE, "Dialog with Oculus NPC '" + talk.npcId() + "' failed", e);
+            talk.close();
+        }
+    }
+
+    @EventHandler
+    public void onQuit(final PlayerQuitEvent event) {
+        final OculusTalk talk = talks.get(event.getPlayer().getUniqueId());
+        if (talk != null && talk.isAway()) {
+            talk.close();
         }
     }
 
@@ -100,7 +148,7 @@ public final class OculusBridge implements OculusHook, Listener {
     @Override
     public List<Npc> npcs() {
         final OculusNpcApi api = api();
-        return api == null ? List.of() : api.npcs().stream().map(n -> new Npc(n.id(), n.name(), n.place())).toList();
+        return api == null ? List.of() : api.npcs().stream().map(n -> new Npc(n.id(), n.name(), n.place(), n.home())).toList();
     }
 
     @Override
@@ -127,6 +175,29 @@ public final class OculusBridge implements OculusHook, Listener {
     public boolean preview(final Player player, final String npcId, final String gestureId) {
         final OculusNpcApi api = api();
         return api != null && api.preview(player, npcId, gestureId);
+    }
+
+    @Override
+    public boolean move(final String npcId, final Location to) {
+        final OculusNpcApi api = api();
+        return api != null && api.move(npcId, to);
+    }
+
+    @Override
+    public boolean settle(final String npcId, final Location home) {
+        final OculusNpcApi api = api();
+        return api != null && api.settle(npcId, home);
+    }
+
+    @Override
+    public boolean isBusy(final String npcId) {
+        final OculusNpcApi api = api();
+        return api != null && api.isTalking(npcId);
+    }
+
+    @Override
+    public boolean isExpected(final UUID progressId) {
+        return talks.values().stream().anyMatch(talk -> talk.isExpectedBy(progressId));
     }
 
     @Override

@@ -3,8 +3,6 @@ package me.stormgrizli.stormcoreplugin.dialog.npc;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.block.Block;
-import org.bukkit.entity.Entity;
-import org.bukkit.entity.LivingEntity;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.util.BoundingBox;
@@ -20,7 +18,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
 
 /**
- * Moves NPC entities along waypoint routes in straight lines — no pathfinding,
+ * Moves NPCs along waypoint routes in straight lines — no pathfinding,
  * so routes must be laid out around obstacles by whoever places the points.
  * <p>
  * Movement is a per-tick teleport towards the next point (the client animates
@@ -31,7 +29,7 @@ import java.util.function.Predicate;
  * <p>
  * Two kinds of jobs: a one-shot walk (dialog step / command) with an end
  * behaviour, and a patrol that repeats forever and pauses while someone is
- * talking to the NPC.
+ * talking to the NPC. NPCs of other plugins ({@link NpcGuests}) pause every job while they talk.
  */
 public final class NpcWalker {
 
@@ -137,7 +135,11 @@ public final class NpcWalker {
     /** True if the NPC is currently being moved (a paused patrol doesn't count). */
     public boolean isMoving(final UUID npcId) {
         final Job job = jobs.get(npcId);
-        return job != null && !(job.patrol && busy.test(npcId));
+        return job != null && !isPaused(job);
+    }
+
+    private boolean isPaused(final Job job) {
+        return job.patrol && busy.test(job.npcId) || npcManager.isTalkingGuest(job.npcId);
     }
 
     public boolean hasJob(final UUID npcId) {
@@ -180,7 +182,7 @@ public final class NpcWalker {
         }
         final List<NpcWaypoint> points = npc.routes().get(String.valueOf(route));
         final World world = plugin.getServer().getWorld(npc.worldName());
-        if (points == null || points.isEmpty() || world == null || npcManager.getLiveEntity(npc.persistentNpcId()).isEmpty()) {
+        if (points == null || points.isEmpty() || world == null || npcManager.body(npc.persistentNpcId()).isEmpty()) {
             return;
         }
         PatrolMode mode;
@@ -224,11 +226,10 @@ public final class NpcWalker {
     }
 
     private void startJob(final Job job) {
-        if (npcManager.getLiveEntity(job.npcId).isEmpty()) {
-            throw new IllegalArgumentException("The NPC isn't loaded right now (its chunk is unloaded).");
-        }
+        final WalkBody body = npcManager.body(job.npcId)
+                .orElseThrow(() -> new IllegalArgumentException("The NPC isn't loaded right now (its chunk is unloaded)."));
         cancel(job.npcId);
-        job.pointDeadlineTick = tick + deadlineTicks(job, npcManager.getLiveEntity(job.npcId).get().getLocation(), job.points.getFirst());
+        job.pointDeadlineTick = tick + deadlineTicks(job, body.place(), job.points.getFirst());
         jobs.put(job.npcId, job);
         start();
     }
@@ -268,20 +269,21 @@ public final class NpcWalker {
             if (jobs.get(job.npcId) != job) {
                 continue;
             }
-            final Entity entity = npcManager.getLiveEntity(job.npcId).orElse(null);
-            if (entity == null || !entity.isValid()) {
+            final WalkBody body = npcManager.body(job.npcId).orElse(null);
+            if (body == null) {
                 cancel(job.npcId);
                 continue;
             }
-            if (job.patrol && busy.test(job.npcId)) {
+            if (isPaused(job)) {
+                job.pointDeadlineTick++; // standing doesn't count as being stuck
                 continue; // someone is talking to it — stand still (ConversationManager turns it to the player)
             }
-            step(job, entity);
+            step(job, body);
         }
     }
 
-    private void step(final Job job, final Entity entity) {
-        final Location current = entity.getLocation();
+    private void step(final Job job, final WalkBody body) {
+        final Location current = body.place();
         final Location target = job.points.get(job.index);
         if (!Objects.equals(current.getWorld(), target.getWorld())) {
             cancel(job.npcId);
@@ -296,8 +298,9 @@ public final class NpcWalker {
             // Arrived (or stuck too long): snap exactly onto the point and move on.
             final float yaw = horizontal > 1.0E-3 ? yawTowards(dx, dz) : current.getYaw();
             final boolean nearlyLevel = Math.abs(target.getY() - current.getY()) <= MAX_STEP_UP;
-            move(entity, target.getX(), horizontal <= REACHED_DISTANCE && nearlyLevel ? current.getY() : target.getY(), target.getZ(), yaw);
-            advance(job, entity);
+            body.move(new Location(current.getWorld(), target.getX(),
+                    horizontal <= REACHED_DISTANCE && nearlyLevel ? current.getY() : target.getY(), target.getZ(), yaw, 0f));
+            advance(job, body.place());
             return;
         }
 
@@ -309,14 +312,14 @@ public final class NpcWalker {
         final double wantedY = ground != null ? ground : lineY;
         final double ny = current.getY() + clamp(wantedY - current.getY(), -MAX_VERTICAL_PER_TICK, MAX_VERTICAL_PER_TICK);
 
-        move(entity, nx, ny, nz, yawTowards(dx, dz));
+        body.move(new Location(current.getWorld(), nx, ny, nz, yawTowards(dx, dz), 0f));
     }
 
-    private void advance(final Job job, final Entity entity) {
+    private void advance(final Job job, final Location here) {
         final int next = job.index + job.direction;
         if (next >= 0 && next < job.points.size()) {
             job.index = next;
-            job.pointDeadlineTick = tick + deadlineTicks(job, entity.getLocation(), job.points.get(job.index));
+            job.pointDeadlineTick = tick + deadlineTicks(job, here, job.points.get(job.index));
             return;
         }
 
@@ -330,7 +333,7 @@ public final class NpcWalker {
             } else {
                 job.index = 0;
             }
-            job.pointDeadlineTick = tick + deadlineTicks(job, entity.getLocation(), job.points.get(job.index));
+            job.pointDeadlineTick = tick + deadlineTicks(job, here, job.points.get(job.index));
             return;
         }
 
@@ -339,13 +342,13 @@ public final class NpcWalker {
             final List<Location> back = new ArrayList<>(job.points);
             Collections.reverse(back);
             back.removeFirst(); // we're standing on it
-            npcManager.get(job.npcId).ifPresent(npc -> back.add(npc.home().toLocation(entity.getWorld())));
+            npcManager.get(job.npcId).ifPresent(npc -> back.add(npc.home().toLocation(here.getWorld())));
             job.points.clear();
             job.points.addAll(back);
             job.index = 0;
             job.returning = true;
             if (!job.points.isEmpty()) {
-                job.pointDeadlineTick = tick + deadlineTicks(job, entity.getLocation(), job.points.getFirst());
+                job.pointDeadlineTick = tick + deadlineTicks(job, here, job.points.getFirst());
                 return;
             }
         }
@@ -363,14 +366,6 @@ public final class NpcWalker {
                 startPatrolIfConfigured(npc);
             }
         });
-    }
-
-    private static void move(final Entity entity, final double x, final double y, final double z, final float yaw) {
-        final Location location = new Location(entity.getWorld(), x, y, z, yaw, 0f);
-        entity.teleport(location);
-        if (entity instanceof LivingEntity living) {
-            living.setBodyYaw(yaw);
-        }
     }
 
     private static float yawTowards(final double dx, final double dz) {

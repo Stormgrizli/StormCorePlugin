@@ -17,7 +17,6 @@ import org.bukkit.Material;
 import org.bukkit.Particle;
 import org.bukkit.World;
 import org.bukkit.block.Block;
-import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.ClickType;
@@ -131,6 +130,10 @@ public final class NpcMenus {
     public void openNpc(final Player player, final UUID id) {
         final NpcData npc = find(player, id);
         if (npc == null) {
+            return;
+        }
+        if (npcs.isGuest(id)) {
+            m.oculusNpcs().openHub(player, npc.internalId());
             return;
         }
         final Menu menu = new Menu(3, "NPC: " + npc.internalId());
@@ -251,7 +254,7 @@ public final class NpcMenus {
 
     // ------------------------------------------------------------------ position
 
-    private void openPosition(final Player player, final UUID id) {
+    void openPosition(final Player player, final UUID id) {
         final NpcData npc = find(player, id);
         if (npc == null) {
             return;
@@ -260,15 +263,18 @@ public final class NpcMenus {
         m.fill(menu);
         menu.set(11, Icons.action(Material.ENDER_PEARL, "Move Here", "Moves the NPC to where you stand", "and makes it its new home."),
                 (p, t) -> {
-                    npcs.moveNpc(id, p.getLocation());
-                    StormMenus.ok(p, "NPC moved to your position.");
+                    if (npcs.moveNpc(id, p.getLocation())) {
+                        StormMenus.ok(p, "NPC moved to your position.");
+                    } else {
+                        StormMenus.error(p, "Somebody is talking to this NPC right now.");
+                    }
                     openPosition(p, id);
                 });
         menu.set(13, Icons.action(Material.ENDER_EYE, "Teleport To NPC", "Takes you to the NPC", "(where it stands right now)."),
                 (p, t) -> {
-                    final Optional<Entity> live = npcs.getLiveEntity(id);
-                    if (live.isPresent()) {
-                        p.teleport(live.get().getLocation());
+                    final Optional<Location> now = npcs.place(id);
+                    if (now.isPresent()) {
+                        p.teleport(now.get());
                     } else {
                         final World world = p.getServer().getWorld(npc.worldName());
                         if (world == null) {
@@ -428,7 +434,7 @@ public final class NpcMenus {
 
     // ------------------------------------------------------------------ walking
 
-    private void openWalking(final Player player, final UUID id) {
+    void openWalking(final Player player, final UUID id) {
         final NpcData npc = find(player, id);
         if (npc == null) {
             return;

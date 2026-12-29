@@ -1,6 +1,8 @@
 package me.stormgrizli.stormcoreplugin.oculus;
 
 import me.stormgrizli.stormcoreplugin.dialog.ConversationEndMode;
+import me.stormgrizli.stormcoreplugin.dialog.npc.NpcData;
+import me.stormgrizli.stormcoreplugin.dialog.npc.NpcWaypoint;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -15,25 +17,33 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.logging.Level;
 
-/** Which dialogs each Oculus NPC plays: {@code oculus.yml}. */
+/** Which dialogs each Oculus NPC plays and where it walks: {@code oculus.yml}. */
 public final class OculusBindings {
 
-    public record Binding(List<String> dialogs, ConversationEndMode endMode) {
-        static final Binding EMPTY = new Binding(List.of(), ConversationEndMode.RESET);
+    /**
+     * @param routes   named point lists it can walk
+     * @param settings patrol and speed, with the keys of {@link NpcData#metadata()}
+     */
+    public record Binding(List<String> dialogs, ConversationEndMode endMode, Map<String, List<NpcWaypoint>> routes,
+                          Map<String, Object> settings) {
+        public static final Binding EMPTY = new Binding(List.of(), ConversationEndMode.RESET, Map.of(), Map.of());
 
         public Binding {
             dialogs = List.copyOf(dialogs);
+            routes = Map.copyOf(routes);
+            settings = Map.copyOf(settings);
         }
 
         public Binding withDialogs(final List<String> newDialogs) {
-            return new Binding(newDialogs, endMode);
+            return new Binding(newDialogs, endMode, routes, settings);
         }
 
         public Binding withEndMode(final ConversationEndMode newMode) {
-            return new Binding(dialogs, newMode);
+            return new Binding(dialogs, newMode, routes, settings);
         }
     }
 
@@ -105,8 +115,31 @@ public final class OculusBindings {
                     plugin.getLogger().warning("oculus.yml: unknown end mode '" + entry.get("end") + "', using RESET.");
                 }
             }
-            bindings.put(String.valueOf(entry.get("id")), new Binding(dialogs, mode));
+            final Map<String, List<NpcWaypoint>> routes = new LinkedHashMap<>();
+            if (entry.get("routes") instanceof Map<?, ?> raw) {
+                raw.forEach((name, points) -> routes.put(String.valueOf(name), readPoints(points)));
+                routes.values().removeIf(List::isEmpty);
+            }
+            final Map<String, Object> settings = new LinkedHashMap<>();
+            if (entry.get("walking") instanceof Map<?, ?> raw) {
+                raw.forEach((key, value) -> settings.put(String.valueOf(key), value));
+            }
+            bindings.put(String.valueOf(entry.get("id")), new Binding(dialogs, mode, routes, settings));
         }
+    }
+
+    private List<NpcWaypoint> readPoints(final Object raw) {
+        final List<NpcWaypoint> points = new ArrayList<>();
+        if (raw instanceof List<?> list) {
+            for (final Object point : list) {
+                try {
+                    points.add(NpcWaypoint.parse(String.valueOf(point)));
+                } catch (final IllegalArgumentException e) {
+                    plugin.getLogger().warning("oculus.yml: skipped the route point '" + point + "'.");
+                }
+            }
+        }
+        return points;
     }
 
     private void save() {
@@ -116,6 +149,14 @@ public final class OculusBindings {
             entry.put("id", id);
             entry.put("dialogs", binding.dialogs());
             entry.put("end", binding.endMode().name());
+            if (!binding.routes().isEmpty()) {
+                final Map<String, Object> routes = new TreeMap<>();
+                binding.routes().forEach((name, points) -> routes.put(name, points.stream().map(NpcWaypoint::serialize).toList()));
+                entry.put("routes", routes);
+            }
+            if (!binding.settings().isEmpty()) {
+                entry.put("walking", new TreeMap<>(binding.settings()));
+            }
             entries.add(entry);
         });
         final YamlConfiguration yaml = new YamlConfiguration();

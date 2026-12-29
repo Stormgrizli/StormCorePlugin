@@ -240,7 +240,7 @@ public final class WalkStepMenus {
 
     /** NPC picker with a "the speaker" option (delivered as null). */
     private void pickNpc(final Player player, final String title, final Consumer<Player> back, final BiConsumer<Player, NpcData> onPick) {
-        final List<NpcData> all = m.npcManager.getAllSorted();
+        final List<NpcData> all = m.npcManager.getWalkers();
         final Menu menu = new Menu(6, title);
         m.fillBottom(menu);
         menu.set(0, Icons.item(Material.PLAYER_HEAD, "The Speaker", NamedTextColor.AQUA,
@@ -257,7 +257,7 @@ public final class WalkStepMenus {
 
     /** Whose copy of {@code route} to edit, for steps walked by "the speaker". NPCs that already have it come first. */
     private void pickRouteOwner(final Player player, final String route, final Consumer<Player> back, final BiConsumer<Player, NpcData> onPick) {
-        final List<NpcData> all = new ArrayList<>(m.npcManager.getAllSorted());
+        final List<NpcData> all = new ArrayList<>(m.npcManager.getWalkers());
         all.sort(java.util.Comparator.comparing((NpcData n) -> !n.routes().containsKey(route)));
         final Menu menu = new Menu(6, "Whose route '" + route + "'?");
         m.fillBottom(menu);
@@ -311,7 +311,7 @@ public final class WalkStepMenus {
     private void pickAnyRoute(final Player player, final String title, final Consumer<Player> back, final int index,
                               final String sequenceId, final BiConsumer<Player, String> onPick) {
         final java.util.SortedMap<String, List<String>> owners = new java.util.TreeMap<>();
-        for (final NpcData npc : m.npcManager.getAllSorted()) {
+        for (final NpcData npc : m.npcManager.getWalkers()) {
             for (final String route : npc.routes().keySet()) {
                 owners.computeIfAbsent(route, r -> new ArrayList<>()).add(npc.internalId());
             }

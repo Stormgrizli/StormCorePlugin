@@ -2,6 +2,8 @@ package me.stormgrizli.stormcoreplugin.menu;
 
 import me.stormgrizli.stormcoreplugin.dialog.ConversationEndMode;
 import me.stormgrizli.stormcoreplugin.dialog.gui.SequenceEditorGuiService;
+import me.stormgrizli.stormcoreplugin.dialog.npc.NpcData;
+import me.stormgrizli.stormcoreplugin.oculus.OculusBindings;
 import me.stormgrizli.stormcoreplugin.oculus.OculusBindings.Binding;
 import me.stormgrizli.stormcoreplugin.oculus.OculusHook;
 import net.kyori.adventure.text.Component;
@@ -12,9 +14,10 @@ import org.bukkit.entity.Player;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.UUID;
 import java.util.function.Consumer;
 
-/** Gives StormCore dialogs to the NPCs of the Oculus plugin. */
+/** The NPCs of the Oculus plugin: their dialogs; position and walking are the screens of {@link NpcMenus}. */
 final class OculusMenus {
 
     private final StormMenus m;
@@ -31,22 +34,58 @@ final class OculusMenus {
         final List<String> known = npcs.stream().map(OculusHook.Npc::id).toList();
         // NPCs that were deleted in Oculus stay listed while they still have dialogs, so they can be cleaned up.
         m.oculus().bindings().boundNpcs().stream().filter(id -> !known.contains(id))
-                .forEach(id -> npcs.add(new OculusHook.Npc(id, id, null)));
+                .forEach(id -> npcs.add(new OculusHook.Npc(id, id, null, null)));
         final Menu menu = new Menu(6, "Oculus NPCs");
         m.fillBottom(menu);
         m.paginate(menu, npcs, page, 45, npc -> {
-            final int dialogs = m.oculus().bindings().get(npc.id()).dialogs().size();
+            final Binding binding = m.oculus().bindings().get(npc.id());
+            final int dialogs = binding.dialogs().size();
+            final Object patrol = binding.settings().get(NpcData.META_PATROL_ROUTE);
             return Icons.item(!known.contains(npc.id()) ? Material.BARRIER : dialogs > 0 ? Material.ENDER_EYE : Material.ENDER_PEARL,
                     Component.text(npc.name()).color(NamedTextColor.GOLD), "ID: " + npc.id(),
                     !known.contains(npc.id()) ? "⚠ Oculus has no such NPC" : dialogs > 0 ? "Dialogs: " + dialogs : "Plays the dialog of Oculus itself",
+                    binding.routes().isEmpty() ? null : "Routes: " + binding.routes().size(),
+                    patrol == null ? null : "Patrols: " + patrol,
                     "", "» Click to open");
-        }, (p, npc, t) -> openNpc(p, npc.id(), -1), this::openList);
+        }, (p, npc, t) -> openHub(p, npc.id()), this::openList);
         if (npcs.isEmpty()) {
             menu.set(22, Icons.item(Material.PAPER, "Oculus has no NPCs yet", NamedTextColor.GRAY));
         }
         m.rememberList(player, "oculus", page, null);
         m.nav(menu, m::openMain);
         menu.remember(p -> openList(p, page));
+        menu.open(player);
+    }
+
+    void openHub(final Player player, final String npcId) {
+        if (!m.require(player, StormMenus.PERM_NPC)) {
+            return;
+        }
+        final UUID id = OculusBindings.progressId(npcId);
+        final NpcData npc = m.npcManager.get(id).orElse(null);
+        final Binding binding = m.oculus().bindings().get(npcId);
+        final Menu menu = new Menu(3, "NPC: " + npcId);
+        m.fill(menu);
+        menu.set(4, Icons.item(npc == null ? Material.BARRIER : Material.ENDER_EYE,
+                Component.text(npc == null ? npcId : npc.displayNamePlain()).color(NamedTextColor.GOLD), "ID: " + npcId,
+                npc == null ? "⚠ Oculus has no such NPC" : null));
+        menu.set(11, Icons.category(Material.WRITABLE_BOOK, "Dialogs", "Which sequences this NPC plays,", "in order (one per conversation)",
+                binding.dialogs().isEmpty() ? "Plays the dialog of Oculus itself" : "Dialogs: " + binding.dialogs().size()),
+                (p, t) -> openNpc(p, npcId, -1));
+        if (npc != null) {
+            menu.set(13, Icons.category(Material.COMPASS, "Position", "Move here, teleport to the NPC",
+                    "Home: " + (int) npc.x() + ", " + (int) npc.y() + ", " + (int) npc.z()), (p, t) -> m.npcs().openPosition(p, id));
+            menu.set(15, Icons.category(Material.LEATHER_BOOTS, "Walking", "Routes, patrol, speed",
+                    "Routes: " + npc.routes().size()), (p, t) -> m.npcs().openWalking(p, id));
+        } else {
+            menu.set(15, Icons.danger(Material.BARRIER, "Forget This NPC", "Deletes its dialog list and routes"),
+                    (p, t) -> m.confirm(p, "Forget '" + npcId + "'?", "This cannot be undone.", pp -> {
+                        m.oculus().bindings().set(npcId, Binding.EMPTY);
+                        openList(pp, 0);
+                    }, pp -> openHub(pp, npcId)));
+        }
+        m.nav(menu, p -> openList(p, m.listState(p, "oculus").page()));
+        menu.remember(p -> openHub(p, npcId));
         menu.open(player);
     }
 
@@ -100,7 +139,7 @@ final class OculusMenus {
             m.oculus().bindings().set(npcId, now.withEndMode(modes[(now.endMode().ordinal() + 1) % modes.length]));
             openNpc(p, npcId, selected);
         });
-        m.nav(menu, p -> openList(p, m.listState(p, "oculus").page()));
+        m.nav(menu, p -> openHub(p, npcId));
         menu.remember(p -> openNpc(p, npcId, selected));
         menu.open(player);
     }

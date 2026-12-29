@@ -63,6 +63,8 @@ public final class NpcManager {
     private final Map<UUID, Entity> liveEntities = new ConcurrentHashMap<>();
     private final Map<UUID, Deque<Long>> respawnHistory = new ConcurrentHashMap<>();
     private final NpcWalker walker;
+    /** NPCs of another plugin that walk too, null = none. */
+    private NpcGuests guests;
 
     public NpcManager(final JavaPlugin plugin, final NpcStorage storage, final SkinService skinService) {
         this.plugin = Objects.requireNonNull(plugin, "plugin must not be null");
@@ -78,6 +80,51 @@ public final class NpcManager {
 
     public NpcWalker getWalker() {
         return walker;
+    }
+
+    // ------------------------------------------------------------------ NPCs of another plugin
+
+    public void setGuests(final NpcGuests newGuests) {
+        guests = Objects.requireNonNull(newGuests, "guests must not be null");
+        startGuestPatrols();
+    }
+
+    /** Starts the patrols of guests that aren't walking yet. */
+    public void startGuestPatrols() {
+        if (guests != null) {
+            guests.all().stream().filter(npc -> !walker.hasJob(npc.persistentNpcId())).forEach(walker::startPatrolIfConfigured);
+        }
+    }
+
+    /** True if the NPC belongs to another plugin: it can walk, but has no look or entity here. */
+    public boolean isGuest(final UUID id) {
+        return !npcs.containsKey(id) && guests != null && guests.get(id).isPresent();
+    }
+
+    boolean isTalkingGuest(final UUID id) {
+        return !npcs.containsKey(id) && guests != null && guests.isTalking(id);
+    }
+
+    /** What the walker moves, empty while the NPC isn't loaded. */
+    Optional<WalkBody> body(final UUID id) {
+        if (npcs.containsKey(id) || guests == null) {
+            return Optional.ofNullable(liveEntities.get(id)).filter(Entity::isValid).map(WalkBody::of);
+        }
+        return guests.place(id).map(place -> WalkBody.of(guests, id, place));
+    }
+
+    /** Where the NPC stands right now, empty while it isn't loaded. */
+    public Optional<Location> place(final UUID id) {
+        return body(id).map(WalkBody::place);
+    }
+
+    /** Every NPC that can walk: StormCore's own, then those of other plugins. */
+    public List<NpcData> getWalkers() {
+        final List<NpcData> list = getAllSorted();
+        if (guests != null) {
+            list.addAll(guests.all());
+        }
+        return list;
     }
 
     /**
@@ -164,8 +211,17 @@ public final class NpcManager {
         bindOrSpawnIfChunkLoaded(updated);
     }
 
-    /** Moves the NPC (and its entity) to a new location, e.g. Position › Move Here. */
-    public void moveNpc(final UUID id, final Location location) {
+    /** Moves the NPC (and its entity) to a new location, e.g. Position › Move Here. False if it can't be moved now. */
+    public boolean moveNpc(final UUID id, final Location location) {
+        if (isGuest(id)) {
+            if (guests.isTalking(id)) {
+                return false;
+            }
+            walker.cancel(id);
+            final boolean moved = guests.settle(id, location);
+            get(id).ifPresent(this::startPatrolLater);
+            return moved;
+        }
         get(id).ifPresent(npc -> {
             final NpcData moved = npc.withHome(Objects.requireNonNull(location.getWorld()).getName(),
                     location.getX(), location.getY(), location.getZ(), location.getYaw(), location.getPitch());
@@ -177,9 +233,14 @@ public final class NpcManager {
             updateNpc(moved);
             bindOrSpawnIfChunkLoaded(moved);
         });
+        return true;
     }
 
     public void updateNpc(final NpcData npc) {
+        if (isGuest(npc.persistentNpcId())) {
+            guests.save(npc);
+            return;
+        }
         npcs.put(npc.persistentNpcId(), npc);
         storage.save(npc);
     }
@@ -276,7 +337,8 @@ public final class NpcManager {
     // ------------------------------------------------------------------ lookup
 
     public Optional<NpcData> get(final UUID id) {
-        return Optional.ofNullable(npcs.get(id));
+        final NpcData own = npcs.get(id);
+        return own != null || guests == null ? Optional.ofNullable(own) : guests.get(id);
     }
 
     public List<NpcData> getAllSorted() {
@@ -286,7 +348,7 @@ public final class NpcManager {
     }
 
     public Optional<NpcData> getByInternalId(final String internalId) {
-        return npcs.values().stream().filter(n -> n.internalId().equalsIgnoreCase(internalId)).findFirst();
+        return getWalkers().stream().filter(n -> n.internalId().equalsIgnoreCase(internalId)).findFirst();
     }
 
     public Optional<UUID> resolveNpcId(final Entity entity) {
@@ -338,6 +400,13 @@ public final class NpcManager {
     /** Restores the NPC's saved rotation. */
     public void resetFacing(final UUID npcId) {
         if (walker.isMoving(npcId)) {
+            return;
+        }
+        if (isGuest(npcId)) {
+            guests.get(npcId).ifPresent(npc -> guests.place(npcId).ifPresent(place -> {
+                place.setYaw(npc.yaw());
+                guests.move(npcId, place);
+            }));
             return;
         }
         final Entity entity = liveEntities.get(npcId);
@@ -512,6 +581,10 @@ public final class NpcManager {
 
     /** Makes the entity's current position the NPC's saved home (used by walks ending in "sethome"). */
     public void setHomeToCurrentPosition(final UUID npcId) {
+        if (isGuest(npcId)) {
+            guests.place(npcId).ifPresent(place -> guests.settle(npcId, place));
+            return;
+        }
         final Entity entity = liveEntities.get(npcId);
         final NpcData npc = npcs.get(npcId);
         if (entity == null || npc == null) {
@@ -544,7 +617,7 @@ public final class NpcManager {
             updateNpc(updated);
             walker.cancel(npcId);
             if (routeName == null) {
-                if (liveEntities.containsKey(npcId)) {
+                if (body(npcId).isPresent()) {
                     walker.walkHome(updated, null);
                 }
             } else {

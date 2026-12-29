@@ -8,6 +8,8 @@ import me.stormgrizli.stormcoreplugin.dialog.ConversationEndMode;
 import me.stormgrizli.stormcoreplugin.dialog.DialogSequence;
 import me.stormgrizli.stormcoreplugin.dialog.Placeholders;
 import me.stormgrizli.stormcoreplugin.dialog.PlayerProgressStore.PendingLock;
+import me.stormgrizli.stormcoreplugin.dialog.npc.ConversationSession.ConversationState;
+import me.stormgrizli.stormcoreplugin.dialog.npc.NpcData;
 import me.stormgrizli.stormcoreplugin.dialog.step.ChoiceStep;
 import me.stormgrizli.stormcoreplugin.dialog.step.ConditionStep;
 import me.stormgrizli.stormcoreplugin.dialog.step.LockStep;
@@ -21,12 +23,15 @@ import me.stormgrizli.stormcoreplugin.dialog.step.SetFlagStep;
 import me.stormgrizli.stormcoreplugin.dialog.step.StartSequenceStep;
 import me.stormgrizli.stormcoreplugin.dialog.step.StepExecutor;
 import me.stormgrizli.stormcoreplugin.dialog.step.TargetNpcSequenceStep;
+import me.stormgrizli.stormcoreplugin.dialog.step.WaitForWalkStep;
 import me.stormgrizli.stormcoreplugin.dialog.step.WaitStep;
 import me.stormgrizli.stormcoreplugin.dialog.step.WalkLineStep;
 import me.stormgrizli.stormcoreplugin.dialog.step.WalkStep;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import org.bukkit.Location;
 import org.bukkit.entity.Player;
+import org.bukkit.scheduler.BukkitTask;
 
 import java.util.List;
 import java.util.UUID;
@@ -36,6 +41,9 @@ import java.util.UUID;
  * and actions to the Oculus session. Clicks, skipping and the camera are Oculus' business.
  * <p>
  * One talk plays one dialog of the NPC's list; the next click on the NPC plays the next one.
+ * <p>
+ * Nobody can walk while the camera holds the player. So for a Walk step the session is closed and the talk is
+ * "away": the NPC walks, says its walking lines on the action bar, and a new session goes on where it arrived.
  * Once the session is closed Oculus calls nothing back, so a talk simply stops where it is and
  * the same dialog starts over next time.
  */
@@ -44,20 +52,31 @@ final class OculusTalk {
     private static final int MAX_STEPS_PER_WALK = 64;
     private static final long MILLIS_PER_TICK = 50L;
 
+    /** As near as Oculus wants a player to be. */
+    private static final double NEAR = 6.0;
+    private static final long NEAR_CHECK_TICKS = 5L;
+    /** How long the NPC stands at the end of a walk before it goes on patrolling. */
+    private static final long EXPECTED_MILLIS = 5L * 60L * 1000L;
+
     private final OculusBridge bridge;
-    private final NpcSession session;
+    private NpcSession session;
     private final Player player;
     private final String npcId;
     private final String npcName;
     private final UUID progressId;
     /** Position in the NPC's dialog list. */
     private int dialogIndex;
+    private boolean away;
+    private long awaySince;
+    /** After a walk: what a click on the NPC goes on with, null while it still walks. */
+    private Runnable onClick;
+    /** Stops the walking line or the wait for the player. */
+    private Runnable cancelAway = () -> { };
 
-    OculusTalk(final OculusBridge bridge, final NpcSession session, final String npcName) {
+    OculusTalk(final OculusBridge bridge, final Player player, final String npcId, final String npcName) {
         this.bridge = bridge;
-        this.session = session;
-        this.player = session.player();
-        this.npcId = session.npcId();
+        this.player = player;
+        this.npcId = npcId;
         this.npcName = npcName;
         this.progressId = OculusBindings.progressId(npcId);
     }
@@ -82,8 +101,143 @@ final class OculusTalk {
         walk(dialogs.get(dialogIndex), 0);
     }
 
+    Player player() {
+        return player;
+    }
+
+    String npcId() {
+        return npcId;
+    }
+
+    void opened(final NpcSession newSession) {
+        session = newSession;
+        away = false;
+        onClick = null;
+        cancelAway.run();
+        cancelAway = () -> { };
+    }
+
     void close() {
-        session.close();
+        if (away) {
+            away = false;
+            onClick = null;
+            cancelAway.run();
+            bridge.forget(this);
+        } else {
+            session.close();
+        }
+    }
+
+    // ------------------------------------------------------------------ walking
+
+    /** True between two sessions: the NPC walks or waits for the player. */
+    boolean isAway() {
+        return away;
+    }
+
+    boolean isExpectedBy(final UUID id) {
+        return away && progressId.equals(id) && System.currentTimeMillis() - awaySince < EXPECTED_MILLIS;
+    }
+
+    /** The player clicked the NPC while the talk is away. */
+    void clicked() {
+        if (onClick != null) {
+            onClick.run();
+        }
+    }
+
+    /** False if the step can't run: it is skipped then. */
+    private boolean startWalk(final WalkStep walk, final String sequenceId, final int next, final List<SequenceStep> steps) {
+        final NpcData walker = walk.npc().isEmpty() ? bridge.npcManager.get(progressId).orElse(null)
+                : bridge.npcManager.getByInternalId(walk.npc()).orElse(null);
+        if (walker == null) {
+            bridge.plugin.getLogger().warning("Walk step in '" + sequenceId + "': NPC '" + walk.npc() + "' not found — skipping.");
+            return false;
+        }
+        final boolean lines = next < steps.size() && steps.get(next) instanceof WalkLineStep;
+        try {
+            // As long as somebody talks to this NPC the walk is only prepared, see NpcWalker.
+            bridge.npcManager.getWalker().walkRoute(walker, walk.route(), walk.endMode(),
+                    walk.waitForArrival() ? () -> arrived(sequenceId, next, walk.clickAfterArrival(), walk.waitForPlayer()) : null);
+        } catch (final IllegalArgumentException e) {
+            bridge.plugin.getLogger().warning("Walk step in '" + sequenceId + "': " + e.getMessage() + " — skipping.");
+            return false;
+        }
+        if (lines || walk.waitForArrival()) {
+            away = true;
+            awaySince = System.currentTimeMillis();
+            session.close();
+            if (lines) {
+                sayWalking(sequenceId, next);
+            }
+        }
+        return true;
+    }
+
+    /** The lines of a Walk step, one after another on the action bar. */
+    private void sayWalking(final String sequenceId, final int index) {
+        if (!away) {
+            return;
+        }
+        final List<SequenceStep> steps = bridge.library.get(sequenceId).map(DialogSequence::runtimeSteps).orElse(List.of());
+        switch (index < steps.size() ? steps.get(index) : null) {
+            case WalkLineStep line -> {
+                final Location from = bridge.npcManager.place(progressId).orElseGet(player::getLocation);
+                final MessageStep message = line.line().withComponent(
+                        Placeholders.apply(line.line().component(), player, npcName, npcId));
+                cancelAway = bridge.conversations.playAside(player, Component.text(npcName), from, message, () -> sayWalking(sequenceId, index + 1));
+            }
+            case WaitForWalkStep wait -> {
+                final UUID walker = wait.npc().isEmpty() ? progressId
+                        : bridge.npcManager.getByInternalId(wait.npc()).map(NpcData::persistentNpcId).orElse(progressId);
+                final Runnable onArrive = () -> arrived(sequenceId, index + 1, wait.clickAfterArrival(), wait.waitForPlayer());
+                if (!bridge.npcManager.getWalker().whenFinished(walker, onArrive)) {
+                    onArrive.run(); // the lines took longer than the walk
+                }
+            }
+            case null, default -> arrived(sequenceId, index, false, true);
+        }
+    }
+
+    /**
+     * @param click         go on when the player clicks the NPC; otherwise as soon as they are near
+     * @param waitForPlayer false = without the player there the talk is over
+     */
+    private void arrived(final String sequenceId, final int next, final boolean click, final boolean waitForPlayer) {
+        if (!away || !player.isOnline()) {
+            return;
+        }
+        final List<SequenceStep> steps = bridge.library.get(sequenceId).map(DialogSequence::runtimeSteps).orElse(List.of());
+        if (next >= steps.size()) {
+            finish(); // nothing is left to say
+            return;
+        }
+        final Runnable goOn = () -> {
+            if (bridge.open(this)) {
+                bridge.guard(this, () -> walk(sequenceId, next));
+            }
+        };
+        if (!waitForPlayer && !isNear()) {
+            close();
+            return;
+        }
+        onClick = goOn;
+        if (click) {
+            return;
+        }
+        final BukkitTask task = bridge.plugin.getServer().getScheduler().runTaskTimer(bridge.plugin, () -> {
+            if (bridge.conversations.getSession(player).filter(s -> s.getState() != ConversationState.SEQUENCE_COMPLETE).isPresent()) {
+                close(); // talks to somebody else now
+            } else if (isNear()) {
+                goOn.run();
+            }
+        }, 1L, NEAR_CHECK_TICKS);
+        cancelAway = task::cancel;
+    }
+
+    private boolean isNear() {
+        return bridge.npcManager.place(progressId).filter(place -> place.getWorld().equals(player.getWorld())
+                && place.distance(player.getLocation()) <= NEAR).isPresent();
     }
 
     /**
@@ -161,8 +315,13 @@ final class OculusTalk {
                 case SetFlagStep flag -> bridge.progress.setFlag(player, flag.flag(), flag.value());
                 case RunConsoleCommandStep command -> StepExecutor.execute(command, player, npcName, npcId, bridge.plugin);
                 case RunPlayerCommandStep command -> StepExecutor.execute(command, player, npcName, npcId, bridge.plugin);
-                case WalkStep ignored -> warnSkipped("Walk", current);
-                case TargetNpcSequenceStep ignored -> warnSkipped("NPC Sequence", current);
+                case WalkStep walk -> {
+                    if (startWalk(walk, current, next, steps) && away) {
+                        return;
+                    }
+                }
+                case TargetNpcSequenceStep ignored -> bridge.plugin.getLogger().warning("Dialog '" + current
+                        + "': NPC Sequence steps don't work with Oculus NPCs — skipped.");
                 default -> { }
             }
             if (jump.isEmpty()) {
@@ -175,10 +334,6 @@ final class OculusTalk {
         bridge.plugin.getLogger().warning("Dialog of Oculus NPC '" + npcId + "' ran " + MAX_STEPS_PER_WALK
                 + " instant steps without anything to wait on — stopping.");
         session.close();
-    }
-
-    private void warnSkipped(final String step, final String sequenceId) {
-        bridge.plugin.getLogger().warning("Dialog '" + sequenceId + "': " + step + " steps don't work with Oculus NPCs — skipped.");
     }
 
     /** An ordinary message: colors, voice and timing are dropped. False if there is nothing to say. */
@@ -262,7 +417,7 @@ final class OculusTalk {
                 return binding.dialogs().getFirst();
             }
         }
-        session.close();
+        close();
         return null;
     }
 

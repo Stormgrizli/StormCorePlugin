@@ -46,9 +46,13 @@ public final class Placeholders {
     }
 
     public static Component apply(final Component component, final Player player, final NpcData npc) {
+        return apply(component, player, name(npc), id(npc));
+    }
+
+    public static Component apply(final Component component, final Player player, final String npcName, final String npcId) {
         return component.replaceText(TextReplacementConfig.builder()
                 .match(TOKEN)
-                .replacement((match, builder) -> builder.content(resolve(match.group(), player, name(npc), id(npc))))
+                .replacement((match, builder) -> builder.content(resolve(match.group(), player, npcName, npcId)))
                 .build());
     }
 
