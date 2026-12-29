@@ -33,7 +33,7 @@ public final class StepSerializer {
                 string(m, "then"),
                 string(m, "else")));
         FACTORIES.put("walk", StepSerializer::readWalk);
-        FACTORIES.put("oculus_line", m -> new OculusLineStep(string(m, "text"), string(m, "shot"), string(m, "gesture")));
+        FACTORIES.put("oculus_line", StepSerializer::readLine);
         FACTORIES.put("oculus_action", m -> new OculusActionStep(string(m, "action"),
                 string(m, "success"), string(m, "failed"), string(m, "cancelled")));
         FACTORIES.put("lock", m -> new LockStep(String.valueOf(m.getOrDefault("key", "lock")),
@@ -78,7 +78,11 @@ public final class StepSerializer {
         final AdvanceMode advanceMode = AdvanceMode.valueOf(String.valueOf(m.getOrDefault("advanceMode", "CLICK")).toUpperCase());
         final ClickBehavior clickBehavior = parseClickBehavior(String.valueOf(m.getOrDefault("clickBehavior", "REVEAL")));
         return new MessageStep(component, voiceId, Duration.ofMillis(typingMillis), Duration.ofMillis(displayMillis),
-                visibility, radius, advanceMode, Duration.ofMillis(delayMillis), clickBehavior);
+                visibility, radius, advanceMode, Duration.ofMillis(delayMillis), clickBehavior, string(m, "gesture"));
+    }
+
+    private static OculusLineStep readLine(final Map<?, ?> m) {
+        return new OculusLineStep(text(m, "text"), text(m, "shot"), text(m, "gesture"), "player".equalsIgnoreCase(text(m, "speaker")));
     }
 
     private static WalkStep readWalk(final Map<String, Object> m) {
@@ -105,9 +109,18 @@ public final class StepSerializer {
         if (m.get("options") instanceof List<?> rawOptions) {
             for (final Object raw : rawOptions) {
                 if (raw instanceof Map<?, ?> option) {
+                    final List<OculusLineStep> reply = new ArrayList<>();
+                    if (option.get("reply") instanceof List<?> lines) {
+                        for (final Object line : lines) {
+                            // A bare text is a line too.
+                            reply.add(line instanceof Map<?, ?> map ? readLine(map) : new OculusLineStep(String.valueOf(line), "", ""));
+                        }
+                    }
                     options.add(new ChoiceStep.Option(String.valueOf(option.get("label")),
                             text(option, "sequenceId"),
-                            text(option, "action"), text(option, "failed"), text(option, "cancelled")));
+                            text(option, "action"), text(option, "failed"), text(option, "cancelled"),
+                            text(option, "says"), "true".equalsIgnoreCase(text(option, "silent")), reply,
+                            "true".equalsIgnoreCase(text(option, "back"))));
                 }
             }
         }

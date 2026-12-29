@@ -102,6 +102,11 @@ public final class MessageStepEditorGuiListener implements Listener {
                 replace(holder, withClickBehavior(current, cycle(current.clickBehavior())));
                 MessageStepEditorGuiService.refresh(event.getInventory(), dialogLibrary, voiceManager, holder);
             }
+            case "Gesture" -> me.stormgrizli.stormcoreplugin.menu.StormMenus.get().oculusSteps().pickGesture(player,
+                    p -> reopenEditor(p, holder), (p, gesture) -> {
+                        replace(holder, current.withGesture(gesture));
+                        reopenEditor(p, holder);
+                    });
             case "Delete Step" -> deleteStep(player, holder);
             case "Save" -> player.sendMessage(Lang.text("Already saved.").color(NamedTextColor.GRAY));
             case "\u2B05 Back" -> player.openInventory(SequenceEditorGuiService.buildSequenceEditor(dialogLibrary, holder.getSequenceId()));
@@ -157,7 +162,7 @@ public final class MessageStepEditorGuiListener implements Listener {
                 return;
             }
             final MessageStep updated = new MessageStep(step.component(), voiceId, step.typingDuration(), step.displayDuration(),
-                    step.visibility(), step.radius(), step.advanceMode(), step.delayAfter(), step.clickBehavior());
+                    step.visibility(), step.radius(), step.advanceMode(), step.delayAfter(), step.clickBehavior(), step.gesture());
             saveStep(sequence, holder.getReturnStepIndex(), updated);
         });
         player.sendMessage(Lang.text("Voice set to '" + voiceId + "'.").color(NamedTextColor.GREEN));
@@ -210,35 +215,35 @@ public final class MessageStepEditorGuiListener implements Listener {
     }
 
     private static MessageStep withComponent(final MessageStep s, final Component c) {
-        return new MessageStep(c, s.voiceId(), s.typingDuration(), s.displayDuration(), s.visibility(), s.radius(), s.advanceMode(), s.delayAfter(), s.clickBehavior());
+        return new MessageStep(c, s.voiceId(), s.typingDuration(), s.displayDuration(), s.visibility(), s.radius(), s.advanceMode(), s.delayAfter(), s.clickBehavior(), s.gesture());
     }
 
     private static MessageStep withTyping(final MessageStep s, final Duration d) {
-        return new MessageStep(s.component(), s.voiceId(), d, s.displayDuration(), s.visibility(), s.radius(), s.advanceMode(), s.delayAfter(), s.clickBehavior());
+        return new MessageStep(s.component(), s.voiceId(), d, s.displayDuration(), s.visibility(), s.radius(), s.advanceMode(), s.delayAfter(), s.clickBehavior(), s.gesture());
     }
 
     private static MessageStep withDisplay(final MessageStep s, final Duration d) {
-        return new MessageStep(s.component(), s.voiceId(), s.typingDuration(), d, s.visibility(), s.radius(), s.advanceMode(), s.delayAfter(), s.clickBehavior());
+        return new MessageStep(s.component(), s.voiceId(), s.typingDuration(), d, s.visibility(), s.radius(), s.advanceMode(), s.delayAfter(), s.clickBehavior(), s.gesture());
     }
 
     private static MessageStep withDelay(final MessageStep s, final Duration d) {
-        return new MessageStep(s.component(), s.voiceId(), s.typingDuration(), s.displayDuration(), s.visibility(), s.radius(), s.advanceMode(), d, s.clickBehavior());
+        return new MessageStep(s.component(), s.voiceId(), s.typingDuration(), s.displayDuration(), s.visibility(), s.radius(), s.advanceMode(), d, s.clickBehavior(), s.gesture());
     }
 
     private static MessageStep withRadius(final MessageStep s, final double r) {
-        return new MessageStep(s.component(), s.voiceId(), s.typingDuration(), s.displayDuration(), s.visibility(), r, s.advanceMode(), s.delayAfter(), s.clickBehavior());
+        return new MessageStep(s.component(), s.voiceId(), s.typingDuration(), s.displayDuration(), s.visibility(), r, s.advanceMode(), s.delayAfter(), s.clickBehavior(), s.gesture());
     }
 
     private static MessageStep withVisibility(final MessageStep s, final Visibility v) {
-        return new MessageStep(s.component(), s.voiceId(), s.typingDuration(), s.displayDuration(), v, s.radius(), s.advanceMode(), s.delayAfter(), s.clickBehavior());
+        return new MessageStep(s.component(), s.voiceId(), s.typingDuration(), s.displayDuration(), v, s.radius(), s.advanceMode(), s.delayAfter(), s.clickBehavior(), s.gesture());
     }
 
     private static MessageStep withAdvance(final MessageStep s, final AdvanceMode a) {
-        return new MessageStep(s.component(), s.voiceId(), s.typingDuration(), s.displayDuration(), s.visibility(), s.radius(), a, s.delayAfter(), s.clickBehavior());
+        return new MessageStep(s.component(), s.voiceId(), s.typingDuration(), s.displayDuration(), s.visibility(), s.radius(), a, s.delayAfter(), s.clickBehavior(), s.gesture());
     }
 
     private static MessageStep withClickBehavior(final MessageStep s, final ClickBehavior c) {
-        return new MessageStep(s.component(), s.voiceId(), s.typingDuration(), s.displayDuration(), s.visibility(), s.radius(), s.advanceMode(), s.delayAfter(), c);
+        return new MessageStep(s.component(), s.voiceId(), s.typingDuration(), s.displayDuration(), s.visibility(), s.radius(), s.advanceMode(), s.delayAfter(), c, s.gesture());
     }
 
     private static Visibility cycle(final Visibility v) {

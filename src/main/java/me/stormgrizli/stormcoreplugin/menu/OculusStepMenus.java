@@ -49,56 +49,76 @@ public final class OculusStepMenus {
                 () -> m.steps().backToSequence(player, sequenceId));
     }
 
+    /** Where the edited line is kept: a step of a sequence or a reply to an answer. {@code load} delivers null if it is gone. */
+    record LineSlot(String title, Function<Player, OculusLineStep> load, Consumer<UnaryOperator<OculusLineStep>> update,
+                    String deleteLabel, Consumer<Player> delete, Consumer<Player> back) {
+    }
+
     void openLine(final Player player, final String sequenceId, final int index) {
-        final OculusLineStep step = m.steps().load(player, sequenceId, index, OculusLineStep.class);
+        openLine(player, new LineSlot("Oculus Line Step #" + (index + 1),
+                p -> m.steps().load(p, sequenceId, index, OculusLineStep.class),
+                change -> m.steps().update(sequenceId, index, OculusLineStep.class, change),
+                "Delete This Step", p -> m.steps().delete(p, sequenceId, index, OculusLineStep.class, pp -> openLine(pp, sequenceId, index)),
+                p -> m.steps().backToSequence(p, sequenceId)));
+    }
+
+    void openLine(final Player player, final LineSlot slot) {
+        final OculusLineStep step = slot.load().apply(player);
         if (step == null) {
             return;
         }
-        final Consumer<Player> reopen = p -> openLine(p, sequenceId, index);
-        final Menu menu = new Menu(3, "Oculus Line Step #" + (index + 1));
+        final Consumer<Player> reopen = p -> openLine(p, slot);
+        final Menu menu = new Menu(3, slot.title());
         m.fill(menu);
+        menu.set(4, Icons.item(step.player() ? Material.PLAYER_HEAD : Material.VILLAGER_SPAWN_EGG,
+                step.player() ? "Said By: the player" : "Said By: the NPC", NamedTextColor.YELLOW, "» Click to switch"), (p, t) -> {
+            slot.update().accept(l -> l.withPlayer(!l.player()));
+            reopen.accept(p);
+        });
         menu.set(10, Icons.item(Material.WRITABLE_BOOK, "Text", NamedTextColor.GOLD, StepEditorMenus.shorten(step.text()), "",
                 "» Click to change (command block)"), (p, t) -> m.importer.startPlainImport(p, step.text(), text -> {
-            updateLine(sequenceId, index, l -> l.withText(text));
-            openLine(p, sequenceId, index);
-        }, () -> openLine(p, sequenceId, index)));
+            slot.update().accept(l -> l.withText(text));
+            reopen.accept(p);
+        }, () -> reopen.accept(p)));
         menu.set(12, Icons.action(Material.NAME_TAG, "Tags In The Text", "Gestures, pauses and speed", "in the middle of the line", "",
-                "» Click to edit"), (p, t) -> openTags(p, sequenceId, index, 0));
-        menu.set(14, optionIcon(Material.SPYGLASS, "Camera Shot", step.shot(), shots(), "the camera stays where it is"),
+                "» Click to edit"), (p, t) -> openTags(p, slot, 0));
+        menu.set(14, optionIcon(Material.SPYGLASS, "Camera Shot", step.shot(), shots(),
+                        step.player() ? "the player's face" : "the camera stays where it is"),
                 (p, t) -> pickOption(p, "Which camera shot?", shots(), Material.SPYGLASS, "Don't Move The Camera", false, 0, reopen, (pp, id) -> {
-                    updateLine(sequenceId, index, l -> l.withShot(id));
-                    openLine(pp, sequenceId, index);
+                    slot.update().accept(l -> l.withShot(id));
+                    reopen.accept(pp);
                 }));
-        menu.set(16, optionIcon(Material.ARMOR_STAND, "Gesture", step.gesture(), gestures(), "he just talks"),
-                (p, t) -> pickOption(p, "Which gesture?", gestures(), Material.ARMOR_STAND, "No Gesture", true, 0, reopen, (pp, id) -> {
-                    updateLine(sequenceId, index, l -> l.withGesture(id));
-                    openLine(pp, sequenceId, index);
+        menu.set(16, optionIcon(Material.ARMOR_STAND, "Gesture", step.gesture(), gestures(),
+                        step.player() ? "the NPC listens" : "he just talks"),
+                (p, t) -> pickGesture(p, reopen, (pp, id) -> {
+                    slot.update().accept(l -> l.withGesture(id));
+                    reopen.accept(pp);
                 }));
         if (!step.gesture().isEmpty()) {
             menu.set(menu.bottom(6), Icons.action(Material.EMERALD, "▶ Show Gesture", "The nearest Oculus NPC shows it"),
                     (p, t) -> show(p, step.gesture(), reopen));
         }
-        menu.set(menu.bottom(4), Icons.danger(Material.BARRIER, "Delete This Step"),
-                (p, t) -> m.steps().delete(p, sequenceId, index, OculusLineStep.class, reopen));
-        m.nav(menu, p -> m.steps().backToSequence(p, sequenceId));
+        menu.set(menu.bottom(4), Icons.danger(Material.BARRIER, slot.deleteLabel()), (p, t) -> slot.delete().accept(p));
+        m.nav(menu, slot.back());
         menu.remember(reopen);
         menu.open(player);
     }
 
-    private void updateLine(final String sequenceId, final int index, final UnaryOperator<OculusLineStep> change) {
-        m.steps().update(sequenceId, index, OculusLineStep.class, change);
+    /** Delivers "" for no gesture. */
+    public void pickGesture(final Player player, final Consumer<Player> back, final BiConsumer<Player, String> onPick) {
+        pickOption(player, "Which gesture?", gestures(), Material.ARMOR_STAND, "No Gesture", true, 0, back, onPick);
     }
 
     /** The line cut into words and tags: a tag is put before the clicked piece. */
-    private void openTags(final Player player, final String sequenceId, final int index, final int page) {
-        final OculusLineStep step = m.steps().load(player, sequenceId, index, OculusLineStep.class);
+    private void openTags(final Player player, final LineSlot slot, final int page) {
+        final OculusLineStep step = slot.load().apply(player);
         if (step == null) {
             return;
         }
         final String text = step.text();
         final List<OculusHook.Option> tags = tags();
         final List<TagText.Token> tokens = TagText.tokens(text, tags.stream().map(OculusHook.Option::id).toList());
-        final Consumer<Player> reopen = p -> openTags(p, sequenceId, index, page);
+        final Consumer<Player> reopen = p -> openTags(p, slot, page);
         final Menu menu = new Menu(6, "Tags In The Text");
         m.fillBottom(menu);
         m.paginate(menu, tokens, page, 45,
@@ -108,24 +128,24 @@ public final class OculusStepMenus {
                         : Icons.item(Material.PAPER, Component.text(token.value()).color(NamedTextColor.WHITE), "Left-click: put a tag before it"),
                 (p, token, t) -> {
                     if (!t.isRightClick()) {
-                        pickTag(p, sequenceId, index, text, token.start(), page);
+                        pickTag(p, slot, text, token.start(), page);
                     } else if (token.tag()) {
                         // The offsets belong to the text shown here; leave a line someone else changed alone.
-                        updateLine(sequenceId, index, l -> l.text().equals(text) ? l.withText(TagText.remove(text, token)) : l);
+                        slot.update().accept(l -> l.text().equals(text) ? l.withText(TagText.remove(text, token)) : l);
                         reopen.accept(p);
                     }
-                }, (p, pg) -> openTags(p, sequenceId, index, pg));
+                }, (p, pg) -> openTags(p, slot, pg));
         menu.set(menu.bottom(1), Icons.action(Material.LIME_DYE, "➕ Tag At The End"),
-                (p, t) -> pickTag(p, sequenceId, index, text, text.length(), page));
-        m.nav(menu, p -> openLine(p, sequenceId, index));
+                (p, t) -> pickTag(p, slot, text, text.length(), page));
+        m.nav(menu, p -> openLine(p, slot));
         menu.remember(reopen);
         menu.open(player);
     }
 
-    private void pickTag(final Player player, final String sequenceId, final int index, final String text, final int offset, final int page) {
-        final Consumer<Player> back = p -> openTags(p, sequenceId, index, page);
+    private void pickTag(final Player player, final LineSlot slot, final String text, final int offset, final int page) {
+        final Consumer<Player> back = p -> openTags(p, slot, page);
         final BiConsumer<Player, String> insert = (p, tag) -> {
-            updateLine(sequenceId, index, l -> l.text().equals(text) ? l.withText(TagText.insert(text, offset, tag)) : l);
+            slot.update().accept(l -> l.text().equals(text) ? l.withText(TagText.insert(text, offset, tag)) : l);
             back.accept(p);
         };
         pickOption(player, "Which tag?", tags(), Material.NAME_TAG, null, true, 0, back, (p, id) -> {
@@ -138,7 +158,6 @@ public final class OculusStepMenus {
                     (pp, ticks) -> insert.accept(pp, number.group(1) + ticks), back);
         });
     }
-
     // ------------------------------------------------------------------ action
 
     public void startAction(final Player player, final String sequenceId) {
@@ -167,17 +186,16 @@ public final class OculusStepMenus {
                 : optionIcon(Material.SMITHING_TABLE, "Action", option.action(), actions(), "");
     }
 
-    void openAnswer(final Player player, final String sequenceId, final int index, final int answer) {
+    void openAnswer(final Player player, final String sequenceId, final int index, final int answer, final Consumer<Player> back) {
         final ChoiceStep step = m.steps().load(player, sequenceId, index, ChoiceStep.class);
         if (step == null) {
             return;
         }
-        final Consumer<Player> back = p -> m.steps().openChoice(p, sequenceId, index);
         if (answer >= step.options().size()) {
             back.accept(player);
             return;
         }
-        final Consumer<Player> reopen = p -> openAnswer(p, sequenceId, index, answer);
+        final Consumer<Player> reopen = p -> openAnswer(p, sequenceId, index, answer, back);
         final Consumer<UnaryOperator<ChoiceStep.Option>> update = change -> m.steps().editOptions(sequenceId, index, options -> {
             if (answer < options.size()) {
                 options.set(answer, change.apply(options.get(answer)));

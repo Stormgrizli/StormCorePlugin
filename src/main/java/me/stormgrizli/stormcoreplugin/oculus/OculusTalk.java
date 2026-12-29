@@ -33,6 +33,7 @@ import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.bukkit.scheduler.BukkitTask;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -67,6 +68,8 @@ final class OculusTalk {
     /** Position in the NPC's dialog list. */
     private int dialogIndex;
     private boolean away;
+    /** The camera shows the player: after an answer or a line of theirs. */
+    private boolean onPlayer;
     private long awaySince;
     /** After a walk: what a click on the NPC goes on with, null while it still walks. */
     private Runnable onClick;
@@ -111,6 +114,7 @@ final class OculusTalk {
 
     void opened(final NpcSession newSession) {
         session = newSession;
+        onPlayer = false;
         away = false;
         onClick = null;
         cancelAway.run();
@@ -272,19 +276,17 @@ final class OculusTalk {
             switch (steps.get(index)) {
                 case OculusLineStep line -> {
                     if (!line.text().isBlank()) {
-                        // Tags in the line work; brackets in a nickname or placeholder must not.
-                        final String text = Placeholders.apply(line.text(), player, npcName, npcId, OculusNpcApi::escape);
-                        session.say(new NpcLine(text, blankToNull(line.shot()), blankToNull(line.gesture()), null), () -> walk(current, next));
+                        say(line, () -> walk(current, next));
                         return;
                     }
                 }
                 case MessageStep message -> {
-                    if (say(message.component(), current, next)) {
+                    if (say(message.component(), message.gesture(), current, next)) {
                         return;
                     }
                 }
                 case WalkLineStep line -> {
-                    if (say(line.line().component(), current, next)) {
+                    if (say(line.line().component(), line.line().gesture(), current, next)) {
                         return;
                     }
                 }
@@ -336,13 +338,40 @@ final class OculusTalk {
         session.close();
     }
 
+    private void say(final OculusLineStep line, final Runnable then) {
+        // Tags in the line work; brackets in a nickname or placeholder must not.
+        final String text = Placeholders.apply(line.text(), player, npcName, npcId, OculusNpcApi::escape);
+        if (line.player()) {
+            onPlayer = line.shot().isEmpty();
+            session.say(new NpcLine(text, line.shot().isEmpty() ? "player" : line.shot(),
+                    line.gesture().isEmpty() ? "stand" : line.gesture(), player.getName()), then);
+        } else {
+            session.say(new NpcLine(text, shot(line.shot()), blankToNull(line.gesture()), null), then);
+        }
+    }
+
+    /** "The camera stays" would leave it on the player's face while the NPC talks. */
+    private String shot(final String wanted) {
+        final boolean turn = wanted.isEmpty() && onPlayer;
+        onPlayer = false;
+        return turn ? "npc" : blankToNull(wanted);
+    }
+
+    private void sayAll(final List<OculusLineStep> lines, final Runnable then) {
+        if (lines.isEmpty()) {
+            then.run();
+        } else {
+            say(lines.getFirst(), () -> sayAll(lines.subList(1, lines.size()), then));
+        }
+    }
+
     /** An ordinary message: colors, voice and timing are dropped. False if there is nothing to say. */
-    private boolean say(final Component component, final String sequenceId, final int next) {
+    private boolean say(final Component component, final String gesture, final String sequenceId, final int next) {
         final String text = plain(component);
         if (text.isBlank()) {
             return false;
         }
-        session.say(NpcLine.of(OculusNpcApi.escape(text)), () -> walk(sequenceId, next));
+        session.say(new NpcLine(OculusNpcApi.escape(text), shot(""), blankToNull(gesture), null), () -> walk(sequenceId, next));
         return true;
     }
 
@@ -356,11 +385,22 @@ final class OculusTalk {
         final String prompt = choice.prompt().isBlank() ? null : OculusNpcApi.escape(plain(ColorUtil.colorize(choice.prompt())));
         session.ask(prompt, shown.stream().map(o -> plain(ColorUtil.colorize(o.label()))).toList(), picked -> {
             final ChoiceStep.Option option = shown.get(picked);
-            if (option.action().isEmpty()) {
-                go(option.sequenceId(), sequenceId, next);
-            } else {
-                run(option.toAction(), sequenceId, next);
+            onPlayer = true;
+            final List<OculusLineStep> lines = new ArrayList<>();
+            if (!option.silent()) {
+                lines.add(new OculusLineStep(option.says().isEmpty() ? OculusNpcApi.escape(plain(ColorUtil.colorize(option.label())))
+                        : option.says(), "", "", true));
             }
+            lines.addAll(option.reply());
+            lines.removeIf(line -> line.text().isBlank());
+            final int after = option.back() ? next - 1 : next;
+            sayAll(lines, () -> {
+                if (option.action().isEmpty()) {
+                    go(option.sequenceId(), sequenceId, after);
+                } else {
+                    run(option.toAction(), sequenceId, after);
+                }
+            });
         });
     }
 
@@ -397,7 +437,7 @@ final class OculusTalk {
         if (hint.isBlank()) {
             session.close();
         } else {
-            session.say(NpcLine.of(OculusNpcApi.escape(hint)), session::close);
+            session.say(new NpcLine(OculusNpcApi.escape(hint), shot(""), null, null), session::close);
         }
         return false;
     }

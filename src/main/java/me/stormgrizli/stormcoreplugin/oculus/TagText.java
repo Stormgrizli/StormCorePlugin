@@ -3,6 +3,7 @@ package me.stormgrizli.stormcoreplugin.oculus;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.regex.Pattern;
 
 /** Splits a line into words and Oculus tags for the editor, and inserts / removes tags. */
 public final class TagText {
@@ -11,7 +12,14 @@ public final class TagText {
     public record Token(String value, int start, int end, boolean tag) {
     }
 
+    private static final Pattern TAG = Pattern.compile("\\[\\[|\\[[a-z_]+(?::\\d+)?]");
+
     private TagText() {
+    }
+
+    /** The bare words, for those who can't do anything with tags. */
+    public static String strip(final String text) {
+        return TAG.matcher(text).replaceAll(match -> match.group().equals("[[") ? "[" : "").replaceAll(" {2,}", " ").trim();
     }
 
     /**

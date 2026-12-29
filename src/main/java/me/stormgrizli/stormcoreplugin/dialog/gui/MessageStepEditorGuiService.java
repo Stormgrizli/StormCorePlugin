@@ -69,6 +69,11 @@ public final class MessageStepEditorGuiService {
                 List.of("Current: " + step.clickBehavior(), "Click to cycle: IGNORE -> REVEAL -> SKIP",
                         "Governs right-clicks WHILE this message is typing")));
 
+        if (me.stormgrizli.stormcoreplugin.menu.StormMenus.get().oculus() != null || !step.gesture().isEmpty()) {
+            inventory.setItem(21, item(Material.ARMOR_STAND, "Gesture", NamedTextColor.GOLD,
+                    List.of("Current: " + (step.gesture().isEmpty() ? "none" : step.gesture()), "What the NPC does while saying it", "Click to change")));
+        }
+
         inventory.setItem(31, item(Material.LIME_DYE, "Save", NamedTextColor.GREEN, List.of("Changes auto-save")));
         inventory.setItem(33, item(Material.BARRIER, "Delete Step", NamedTextColor.RED,
                 List.of("Removes this step from the sequence", "Returns to the Sequence editor")));

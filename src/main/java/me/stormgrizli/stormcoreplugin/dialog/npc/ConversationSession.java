@@ -1,5 +1,6 @@
 package me.stormgrizli.stormcoreplugin.dialog.npc;
 
+import me.stormgrizli.stormcoreplugin.dialog.DialogSequence;
 import me.stormgrizli.stormcoreplugin.dialog.step.ChoiceStep;
 
 import java.time.Instant;
@@ -52,6 +53,7 @@ public final class ConversationSession {
     private ConversationState state = ConversationState.IDLE;
     private ChoiceStep pendingChoice;
     private String choiceToken;
+    private DialogSequence aside;
     private boolean shared;
     private final Set<UUID> participants = new LinkedHashSet<>();
     private long lastClickMillis;
@@ -174,6 +176,11 @@ public final class ConversationSession {
     public ConversationState getState() { return state; }
 
     public void setState(final ConversationState state) { this.state = state; }
+
+    /** Lines after a picked answer. They belong to this talk only and aren't in the library. */
+    public DialogSequence getAside() { return aside; }
+
+    public void setAside(final DialogSequence aside) { this.aside = aside; }
 
     public ChoiceStep getPendingChoice() { return pendingChoice; }
 

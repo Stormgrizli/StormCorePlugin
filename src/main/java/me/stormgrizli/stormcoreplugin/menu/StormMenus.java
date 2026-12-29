@@ -65,6 +65,7 @@ public final class StormMenus {
     private final WalkStepMenus walkStepMenus;
     private final LockStepMenus lockStepMenus;
     private final StepEditorMenus stepEditorMenus;
+    private final AnswerMenus answerMenus;
     private final OculusMenus oculusMenus;
     private final OculusStepMenus oculusStepMenus;
     /** Null without the Oculus plugin. */
@@ -94,6 +95,7 @@ public final class StormMenus {
         this.walkStepMenus = new WalkStepMenus(this);
         this.lockStepMenus = new LockStepMenus(this);
         this.stepEditorMenus = new StepEditorMenus(this);
+        this.answerMenus = new AnswerMenus(this);
         this.oculusMenus = new OculusMenus(this);
         this.oculusStepMenus = new OculusStepMenus(this);
         this.oculus = oculus;
@@ -129,6 +131,10 @@ public final class StormMenus {
     /** The Oculus plugin's NPCs, or null if it isn't installed. */
     public OculusHook oculus() {
         return oculus;
+    }
+
+    AnswerMenus answers() {
+        return answerMenus;
     }
 
     OculusMenus oculusNpcs() {

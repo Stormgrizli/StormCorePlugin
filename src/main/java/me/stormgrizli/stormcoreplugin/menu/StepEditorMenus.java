@@ -262,13 +262,15 @@ public final class StepEditorMenus {
             }
         });
         menu.set(13, Icons.item(Material.BOOK, "Answers: " + step.options().size() + " / " + MAX_CHOICE_OPTIONS, NamedTextColor.GOLD,
-                "Top: the answer text", "Below it: where the answer leads"));
+                "Top: the answer, click to write", "the words of the player and the reply", "Below it: where the answer leads"));
 
         for (int i = 0; i < step.options().size() && i < MAX_CHOICE_OPTIONS; i++) {
             final int option = i;
             final ChoiceStep.Option o = step.options().get(i);
-            menu.set(18 + i, Icons.item(Material.PAPER, "Answer " + (i + 1), NamedTextColor.YELLOW, shorten(plain(o.label())), "",
-                    "Left: change text", "Right-click: remove", "Shift+Left: move left"), (p, t) -> {
+            menu.set(18 + i, Icons.item(Material.PAPER, "Answer " + (i + 1), NamedTextColor.YELLOW, shorten(plain(o.label())),
+                    o.silent() ? null : o.says().isEmpty() ? null : "Player: " + shorten(o.says()),
+                    o.reply().isEmpty() ? null : "NPC: " + shorten(o.reply().getFirst().text()), "",
+                    "Left: edit the answer and the reply", "Right-click: remove", "Shift+Left: move left"), (p, t) -> {
                 if (t.isRightClick()) {
                     if (step.options().size() <= 1) {
                         StormMenus.error(p, "A choice needs at least one answer.");
@@ -284,25 +286,22 @@ public final class StepEditorMenus {
                     });
                     openChoice(p, sequenceId, index);
                 } else {
-                    m.importer.startImport(p, component -> {
-                        editOptions(sequenceId, index, options -> options.set(option,
-                                options.get(option).withLabel(toText(component))));
-                        openChoice(p, sequenceId, index);
-                    }, () -> openChoice(p, sequenceId, index));
+                    m.answers().open(p, sequenceId, index, option);
                 }
             });
             final boolean missing = !o.continues() && !m.dialogLibrary.has(o.sequenceId());
             menu.set(27 + i, Icons.action(missing ? Material.BARRIER : o.continues() ? Material.ARROW : Material.BOOKSHELF,
-                    "→ " + (o.continues() ? "continue" : o.sequenceId()),
-                    o.continues() ? "The dialog goes on with the next step" : missing ? "⚠ No such sequence!" : "Jumps to this sequence",
+                    "→ " + (o.continues() ? o.back() ? "the question again" : "continue" : o.sequenceId()),
+                    o.continues() && o.back() ? "All the answers are shown again" : o.continues() ? "The dialog goes on with the next step" : missing ? "⚠ No such sequence!" : "Jumps to this sequence",
                     "", "» Click to choose"), (p, t) -> m.pickSequence(p, "Answer " + (option + 1) + " leads to...", true, 0,
                     pp -> openChoice(pp, sequenceId, index), (pp, target) -> {
                         editOptions(sequenceId, index, options -> options.set(option,
-                                options.get(option).withSequenceId(target)));
+                                options.get(option).withSequenceId(target).withBack(false)));
                         openChoice(pp, sequenceId, index);
                     }));
             if (m.oculus() != null || !o.action().isEmpty()) {
-                menu.set(36 + i, m.oculusSteps().answerIcon(o), (p, t) -> m.oculusSteps().openAnswer(p, sequenceId, index, option));
+                menu.set(36 + i, m.oculusSteps().answerIcon(o), (p, t) -> m.oculusSteps().openAnswer(p, sequenceId, index, option,
+                        pp -> openChoice(pp, sequenceId, index)));
             }
         }
 
@@ -314,8 +313,8 @@ public final class StepEditorMenus {
             }
             m.importer.startImport(p, component -> {
                 editOptions(sequenceId, index, options -> options.add(new ChoiceStep.Option(toText(component), "")));
-                StormMenus.ok(p, "Answer added.");
-                openChoice(p, sequenceId, index);
+                StormMenus.ok(p, "Answer added. Now write the reply to it.");
+                m.answers().open(p, sequenceId, index, step.options().size());
             }, () -> openChoice(p, sequenceId, index));
         });
         menu.set(menu.bottom(4), Icons.danger(Material.BARRIER, "Delete This Step"), (p, t) -> delete(p, sequenceId, index,
@@ -334,7 +333,7 @@ public final class StepEditorMenus {
     }
 
     /** Choice texts are stored as MiniMessage strings (that's what the chat menu parses). */
-    private static String toText(final Component component) {
+    static String toText(final Component component) {
         return MiniMessage.miniMessage().serialize(component);
     }
 

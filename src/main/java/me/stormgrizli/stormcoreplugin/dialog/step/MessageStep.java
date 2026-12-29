@@ -7,17 +7,26 @@ import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 
 import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 
+/** @param gesture what the NPC does while saying it: a gesture id of Oculus, blank = it just talks */
 public record MessageStep(Component component, String voiceId, Duration typingDuration, Duration displayDuration,
                           Visibility visibility, double radius, AdvanceMode advanceMode, Duration delayAfter,
-                          ClickBehavior clickBehavior) implements SequenceStep {
+                          ClickBehavior clickBehavior, String gesture) implements SequenceStep {
 
     /** Upper bound for a message's RADIUS visibility, in blocks. */
     public static final double MAX_RADIUS = 256.0;
 
+    public MessageStep(final Component component, final String voiceId, final Duration typingDuration, final Duration displayDuration,
+                       final Visibility visibility, final double radius, final AdvanceMode advanceMode, final Duration delayAfter,
+                       final ClickBehavior clickBehavior) {
+        this(component, voiceId, typingDuration, displayDuration, visibility, radius, advanceMode, delayAfter, clickBehavior, "");
+    }
+
     public MessageStep {
+        gesture = gesture == null ? "" : gesture.trim();
         Objects.requireNonNull(component, "component must not be null");
         Objects.requireNonNull(voiceId, "voiceId must not be null");
         Objects.requireNonNull(typingDuration, "typingDuration must not be null");
@@ -29,7 +38,11 @@ public record MessageStep(Component component, String voiceId, Duration typingDu
     }
 
     public MessageStep withComponent(final Component newComponent) {
-        return new MessageStep(newComponent, voiceId, typingDuration, displayDuration, visibility, radius, advanceMode, delayAfter, clickBehavior);
+        return new MessageStep(newComponent, voiceId, typingDuration, displayDuration, visibility, radius, advanceMode, delayAfter, clickBehavior, gesture);
+    }
+
+    public MessageStep withGesture(final String newGesture) {
+        return new MessageStep(component, voiceId, typingDuration, displayDuration, visibility, radius, advanceMode, delayAfter, clickBehavior, newGesture);
     }
 
     public static MessageStep createDefault(final Component component) {
@@ -50,7 +63,7 @@ public record MessageStep(Component component, String voiceId, Duration typingDu
 
     @Override
     public Map<String, Object> serializeParams() {
-        return Map.of(
+        final Map<String, Object> params = new LinkedHashMap<>(Map.of(
                 "component", GsonComponentSerializer.gson().serialize(component),
                 "voice", voiceId,
                 "typing", typingDuration.toMillis(),
@@ -60,6 +73,10 @@ public record MessageStep(Component component, String voiceId, Duration typingDu
                 "advanceMode", advanceMode.name(),
                 "delay", delayAfter.toMillis(),
                 "clickBehavior", clickBehavior.name()
-        );
+        ));
+        if (!gesture.isEmpty()) {
+            params.put("gesture", gesture);
+        }
+        return params;
     }
 }

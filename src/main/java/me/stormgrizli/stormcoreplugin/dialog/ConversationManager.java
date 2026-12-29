@@ -9,6 +9,9 @@ import me.stormgrizli.stormcoreplugin.dialog.step.ChoiceStep;
 import me.stormgrizli.stormcoreplugin.dialog.step.ClickBehavior;
 import me.stormgrizli.stormcoreplugin.dialog.step.ConditionStep;
 import me.stormgrizli.stormcoreplugin.dialog.step.MessageStep;
+import me.stormgrizli.stormcoreplugin.oculus.TagText;
+import me.stormgrizli.stormcoreplugin.dialog.step.JumpStep;
+import me.stormgrizli.stormcoreplugin.dialog.step.SpokenStep;
 import me.stormgrizli.stormcoreplugin.dialog.step.OculusActionStep;
 import me.stormgrizli.stormcoreplugin.dialog.step.OculusLineStep;
 import me.stormgrizli.stormcoreplugin.dialog.step.RunConsoleCommandStep;
@@ -27,6 +30,7 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.event.HoverEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
@@ -70,6 +74,11 @@ public final class ConversationManager {
     private static final long RADIUS_CHECK_PERIOD_TICKS = 5L;
     private static final long MILLIS_PER_TICK = 50L;
     private static final int MAX_STEPS_PER_WALK = 64;
+    private static final long TYPING_MILLIS = 45L;
+    private static final long MIN_TYPING_MILLIS = 400L;
+    private static final Duration PLAYER_LINE_SHOWN = Duration.ofMillis(1200);
+    /** Id of {@link ConversationSession#getAside()}; a library id can't contain a space. */
+    private static final String ASIDE = "after answer";
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final JavaPlugin plugin;
@@ -459,10 +468,14 @@ public final class ConversationManager {
     }
 
     private Optional<SequenceStep> currentStep(final ConversationSession session) {
-        return dialogLibrary.get(session.getSequenceId())
+        return sequence(session, session.getSequenceId())
                 .map(DialogSequence::runtimeSteps)
                 .filter(steps -> session.getMessageIndex() >= 0 && session.getMessageIndex() < steps.size())
                 .map(steps -> steps.get(session.getMessageIndex()));
+    }
+
+    private Optional<DialogSequence> sequence(final ConversationSession session, final String id) {
+        return id.equals(ASIDE) ? Optional.ofNullable(session.getAside()) : dialogLibrary.get(id);
     }
 
     private void advanceToNextStep(final Player player, final ConversationSession session) {
@@ -577,7 +590,7 @@ public final class ConversationManager {
             if (!player.isOnline() || sessions.get(player.getUniqueId()) != session) {
                 return;
             }
-            final Optional<DialogSequence> sequence = dialogLibrary.get(currentSequenceId);
+            final Optional<DialogSequence> sequence = sequence(session, currentSequenceId);
             if (sequence.isEmpty()) {
                 plugin.getLogger().warning("Dialog sequence '" + currentSequenceId + "' does not exist — ending conversation for " + player.getName() + ".");
                 stopConversation(player);
@@ -605,15 +618,41 @@ public final class ConversationManager {
                     if (speaker == null) {
                         stopConversation(player);
                     } else {
-                        playMessage(player, speaker, session, currentSequenceId, currentIndex, message, false);
+                        playMessage(player, speaker, session, currentSequenceId, currentIndex, message, false, speaker.displayName());
                     }
                     return;
+                }
+                case OculusLineStep line -> {
+                    if (TagText.strip(line.text()).isBlank()) {
+                        currentIndex++;
+                        continue;
+                    }
+                    if (speaker == null) {
+                        stopConversation(player);
+                    } else {
+                        play(player, speaker, session, currentSequenceId, currentIndex,
+                                spoken(line, player, styleBefore(session, currentSequenceId, currentIndex)));
+                    }
+                    return;
+                }
+                case SpokenStep line -> {
+                    if (speaker == null) {
+                        stopConversation(player);
+                    } else {
+                        play(player, speaker, session, currentSequenceId, currentIndex, line);
+                    }
+                    return;
+                }
+                case JumpStep jump -> {
+                    session.setDiverted(session.isDiverted() || jump.diverts());
+                    currentSequenceId = jump.sequenceId();
+                    currentIndex = jump.index();
                 }
                 case WalkLineStep line -> {
                     if (speaker == null) {
                         stopConversation(player);
                     } else {
-                        playMessage(player, speaker, session, currentSequenceId, currentIndex, line.line(), true);
+                        playMessage(player, speaker, session, currentSequenceId, currentIndex, line.line(), true, speaker.displayName());
                     }
                     return;
                 }
@@ -842,8 +881,37 @@ public final class ConversationManager {
 
     // ------------------------------------------------------------------ messages
 
+    /** A line of the NPC waits for a click like its messages; one of the player goes on by itself. */
+    private void play(final Player player, final NpcData speaker, final ConversationSession session, final String sequenceId,
+                      final int index, final SpokenStep spoken) {
+        final boolean byPlayer = !spoken.playerName().isEmpty();
+        playMessage(player, speaker, session, sequenceId, index, spoken.line(), byPlayer,
+                byPlayer ? Component.text(spoken.playerName()) : speaker.displayName());
+    }
+
+    /** The last message before a step: lines that aren't messages sound and are shown like it. */
+    private MessageStep styleBefore(final ConversationSession session, final String sequenceId, final int index) {
+        final List<SequenceStep> steps = sequence(session, sequenceId).map(DialogSequence::runtimeSteps).orElse(List.of());
+        for (int i = Math.min(index, steps.size()) - 1; i >= 0; i--) {
+            if (steps.get(i) instanceof MessageStep message) {
+                return message;
+            }
+        }
+        return MessageStep.createDefault(Component.empty());
+    }
+
+    private static SpokenStep spoken(final OculusLineStep line, final Player player, final MessageStep style) {
+        final String text = TagText.strip(line.text());
+        final Duration typing = Duration.ofMillis(Math.max(MIN_TYPING_MILLIS, text.length() * TYPING_MILLIS));
+        final MessageStep message = new MessageStep(Component.text(text), line.player() ? "none" : style.voiceId(), typing,
+                line.player() ? PLAYER_LINE_SHOWN : style.displayDuration(), style.visibility(), style.radius(), style.advanceMode(),
+                line.player() ? Duration.ZERO : style.delayAfter(), style.clickBehavior(), line.gesture());
+        return new SpokenStep(message, line.player() ? player.getName() : "");
+    }
+
     private void playMessage(final Player player, final NpcData speaker, final ConversationSession session,
-                             final String sequenceId, final int index, final MessageStep original, final boolean walkLine) {
+                             final String sequenceId, final int index, final MessageStep original, final boolean walkLine,
+                             final Component speakerName) {
         session.setState(ConversationState.TYPING);
         session.setTypingStartedAt(Instant.now());
         session.setManualReveal(false);
@@ -852,7 +920,7 @@ public final class ConversationManager {
         // Lines said while walking always run on by themselves — nobody has to chase the NPC to click it.
         final MessageStep message = walkLine
                 ? new MessageStep(original.component(), original.voiceId(), original.typingDuration(), original.displayDuration(),
-                        original.visibility(), original.radius(), AdvanceMode.AUTO, original.delayAfter(), original.clickBehavior())
+                        original.visibility(), original.radius(), AdvanceMode.AUTO, original.delayAfter(), original.clickBehavior(), original.gesture())
                 : original;
         final boolean isSelf = message.visibility() == Visibility.SELF;
         if (!walkLine) {
@@ -880,7 +948,7 @@ public final class ConversationManager {
 
         final Location origin = locationOf(speaker);
         final TypewriterTask typewriterTask = new TypewriterTask(plugin, voiceManager, player, resolved,
-                speaker.displayName(), origin, false, onComplete);
+                speakerName, origin, false, onComplete);
         cancelTypewriter(player.getUniqueId());
         activeTypewriters.put(player.getUniqueId(), typewriterTask);
         typewriterTask.start();
@@ -1030,8 +1098,8 @@ public final class ConversationManager {
         session.clearPendingChoice();
         session.touch();
         session.setState(ConversationState.IDLE);
-        final Component answer = Lang.text("» ").color(NamedTextColor.DARK_GRAY)
-                .append(ColorUtil.colorize(Placeholders.apply(option.label(), chooser, speakerOf(session))).color(NamedTextColor.GRAY));
+        final Component label = ColorUtil.colorize(Placeholders.apply(option.label(), chooser, speakerOf(session)));
+        final Component answer = Lang.text("» ").color(NamedTextColor.DARK_GRAY).append(label.color(NamedTextColor.GRAY));
         player.sendMessage(answer);
         if (chooser != player) {
             chooser.sendMessage(answer);
@@ -1039,12 +1107,21 @@ public final class ConversationManager {
 
         // An Oculus action can't be done by this NPC, so the answer leads where a failed action does.
         final String target = option.action().isEmpty() ? option.sequenceId() : option.failed();
-        if (target.isEmpty()) {
-            runFrom(player, session, session.getSequenceId(), session.getMessageIndex() + 1);
-        } else {
-            session.setDiverted(true);
-            runFrom(player, session, target, 0);
+        final int next = option.back() ? session.getMessageIndex() : session.getMessageIndex() + 1;
+        final JumpStep jump = target.isEmpty() ? new JumpStep(session.getSequenceId(), next, false) : new JumpStep(target, 0, true);
+
+        final MessageStep style = styleBefore(session, session.getSequenceId(), session.getMessageIndex());
+        final List<SequenceStep> aside = new ArrayList<>();
+        final String words = !option.says().isEmpty() ? option.says()
+                : PlainTextComponentSerializer.plainText().serialize(label).replace("[", "[[");
+        if (!option.silent() && !TagText.strip(words).isBlank()) {
+            aside.add(spoken(new OculusLineStep(words, "", "", true), chooser, style));
         }
+        option.reply().stream().filter(line -> !TagText.strip(line.text()).isBlank())
+                .forEach(line -> aside.add(spoken(line, chooser, style)));
+        aside.add(jump);
+        session.setAside(new DialogSequence(ASIDE, ASIDE, aside));
+        runFrom(player, session, ASIDE, 0);
     }
 
     // ------------------------------------------------------------------ facing
@@ -1297,7 +1374,7 @@ public final class ConversationManager {
         final SequenceStep raw = previewSteps.get(index);
         final SequenceStep step = switch (raw) {
             case WalkLineStep line -> line.line();
-            case OculusLineStep line -> MessageStep.createDefault(Component.text(line.text()));
+            case OculusLineStep line -> MessageStep.createDefault(Component.text(TagText.strip(line.text())));
             default -> raw;
         };
         if (step instanceof MessageStep message) {
